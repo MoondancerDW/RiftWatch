@@ -15,11 +15,15 @@ local FINALE_ART = "Interface\\AddOns\\RiftWatch\\Art\\Finale"
 local SHORE_ART = "Interface\\AddOns\\RiftWatch\\Art\\Shore"
 local FX_FILE = "Interface\\AddOns\\RiftWatch\\Art\\ArenaFX"
 local COMBAT_FX = "Interface\\AddOns\\RiftWatch\\Art\\CombatFX"
+local BOARD_OVERLAYS = "Interface\\AddOns\\RiftWatch\\Art\\BoardOverlays"
 local CELL_SCALE = 80/96
 local mint, gold = {0.30, 0.98, 0.80}, {1, 0.81, 0.36}
 local coral, white = {1, 0.47, 0.32}, {1, 0.99, 0.84}
+local selectionColor = {0.98, 0.94, 0.79}
+local floodColor = {0.48, 0.84, 1}
 local dangerRed = {1, 0.23, 0.29}
 local sprite = {combat=16, cannon=17, artillery=18, firefly=19, hornet=20, scorpion=21, psion=22, boss=128}
+local outlines = {combat=149, cannon=150, artillery=151, guard=152, gun=153}
 local scenarioArt={convoy=54,trainEast=54,trainWest=55,wagonEast=56,wagonWest=57,rail=58,
     beacon=49,silo=99,turret=50,guard=50,gun=51,mine=52,dam=53,water=38,strike=39,specimen=43,hall=129,hallRuins=130}
 local function winter(s)
@@ -157,6 +161,7 @@ local function startDrag(owner,which)
 end
 
 local function textureSlot(n)
+    if n>=144 then return BOARD_OVERLAYS,n-144,4,4 end
     if n>=128 then return FINALE_ART,n-128,4,4 end
     if n==13 then return EXPEDITION_ART,0,4,4 end
     if n==14 then return EXPEDITION_ART,1,4,4 end
@@ -300,7 +305,7 @@ end
 
 local function newCell(p,base,world,hud)
     local x,y=I.Center(p)
-    local c={floor=base,shore={}}
+    local c={floor=base,shore={},floodEdges={}}
     c.ground=atlas(base,x,y,"BACKGROUND",0)
     c.track=atlas(base,x,y,"BORDER",1)
     c.fill=atlas(base,x,y,"ARTWORK",0)
@@ -309,14 +314,16 @@ local function newCell(p,base,world,hud)
     c.selection=atlas(base,x,y,"ARTWORK",3)
     c.hazard=atlas(base,x,y,"ARTWORK",5)
     c.scenery=atlas(world,x,y,"ARTWORK",0)
-    c.objective=atlas(world,x,y,"ARTWORK",1)
+    c.crewOutline=atlas(world,x,y,"ARTWORK",1)
+    c.objective=atlas(world,x,y,"ARTWORK",2)
     c.unitMark=atlas(hud,x+17,y-22,"ARTWORK",2,CELL_SCALE*0.53)
-    c.pod=atlas(world,x-7,y+3,"ARTWORK",1,CELL_SCALE*0.85)
-    c.unit=atlas(world,x,y,"ARTWORK",2)
-    c.status=atlas(world,x+6,y+1,"ARTWORK",3,CELL_SCALE*0.77)
-    c.blaze=atlas(world,x+8,y-6,"ARTWORK",4,CELL_SCALE*0.94)
+    c.pod=atlas(world,x-7,y+3,"ARTWORK",2,CELL_SCALE*0.85)
+    c.unitOutline=atlas(world,x,y,"ARTWORK",3)
+    c.unit=atlas(world,x,y,"ARTWORK",4)
+    c.status=atlas(world,x+6,y+1,"ARTWORK",5,CELL_SCALE*0.77)
+    c.blaze=atlas(world,x+8,y-6,"ARTWORK",6,CELL_SCALE*0.94)
     c.blaze:Hide()
-    c.web=world:CreateTexture(nil,"ARTWORK",nil,5)
+    c.web=world:CreateTexture(nil,"ARTWORK",nil,7)
     c.web:SetPoint("BOTTOM",world,"TOPLEFT",x,-(y+8))
     c.web:Hide()
     c.threat=atlas(base,x,y,"ARTWORK",4)
@@ -330,13 +337,16 @@ local function newCell(p,base,world,hud)
     return c
 end
 
-local function animationStage(scene,level)
+local function animationStage(scene,level,viewport)
     local actorLayer=frameBand(scene,level+18)
     local trailerLayer=frameBand(scene,level+18)
     local front=frameBand(scene,level+50)
     local actor=atlas(actorLayer,0,0,"ARTWORK",2)
     local trailer=atlas(trailerLayer,0,0,"ARTWORK",2)
     local focus=atlas(front,0,0,"ARTWORK",0)
+    local transition=frameBand(viewport,level+50)
+    local sweep=transition:CreateTexture(nil,"OVERLAY")
+    sweep:Hide()
     local groundLayer=frameBand(scene,level+16)
     local ground=atlas(groundLayer,0,0,"ARTWORK",1)
     ground:Hide()
@@ -358,7 +368,7 @@ local function animationStage(scene,level)
     for i=1,4 do jets[i]=front:CreateTexture(nil,"ARTWORK",nil,1); jets[i]:Hide() end
     return {jets=jets,ground=ground,groundLayer=groundLayer,actor=actor,burning=burning,actorLayer=actorLayer,trailer=trailer,trailerLayer=trailerLayer,
         focus=focus,bar=bar,order=order,front=front,level=level,particles=particles,used=0,previous=0,
-        threads={},threadCount=0,oldThreadCount=0,hidden={}}
+        sweep=sweep,transition=transition,threads={},threadCount=0,oldThreadCount=0,hidden={}}
 end
 
 function I.Build(viewport,x,y,onHover,onClick,onCamera,handButton)
@@ -381,7 +391,7 @@ function I.Build(viewport,x,y,onHover,onClick,onCamera,handButton)
         local d=(p-1)%8+math.floor((p-1)/8)
         I.cells[p]=newCell(p,floorBands[d],worldBands[d],hud)
     end
-    stage=animationStage(scene,level)
+    stage=animationStage(scene,level,viewport)
     local input=CreateFrame("Button","RiftWatchIsoInput",viewport)
     input:SetAllPoints(viewport); input:SetFrameLevel(level+51)
     input:RegisterForClicks("LeftButtonUp","RightButtonUp"); input:EnableMouse(true)
@@ -491,13 +501,39 @@ function I.ObjectSprite(s,p,marker)
     return scenarioArt[marker]
 end
 
+local function floodType(s,p,marker)
+    if not p or not s.scenario or s.terrain[p]=="water" or s.terrain[p]=="building"
+        or (s.phase~="deploy" and s.phase~="player") then return end
+    if s.scenarioId=="sluice" and s.scenario.sites[p]=="channel" then return "channel" end
+    if s.scenarioId=="tide" then
+        if not marker then marker=select(3,R.ScenarioMarker(s,p)) end
+        if marker=="water" then return "tide" end
+    end
+end
+
+local function drawFlood(c,s,p,marker)
+    local warning=floodType(s,p,marker)
+    if not warning and not c.floodTint then return end
+    local x,y=I.Center(p)
+    if warning and not c.floodTint then c.floodTint=atlas(c.floor,x,y,"BORDER",2) end
+    if c.floodTint then apply(c.floodTint,warning and 144 or nil,floodColor,warning=="tide" and 1 or 0.68) end
+    for dir=1,4 do
+        local edge=c.floodEdges[dir]
+        local boundary=warning and floodType(s,R.Step(p,dir))~=warning
+        if boundary and not edge then
+            edge=atlas(c.floor,x,y,"BORDER",3)
+            c.floodEdges[dir]=edge
+        end
+        if edge then apply(edge,boundary and 144+dir or nil,floodColor,warning=="tide" and 1 or 0.88) end
+    end
+end
+
 function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defeated)
     local c=I.cells[p]
     local terrain=s.terrain[p]
     local base=bases[terrain] or ((p*7+math.floor((p-1)/8)+s.seed)%3)
     if terrain=="ice" and s.ice[p]==1 then base=5 end
-    local channel=s.scenario and s.scenario.sites[p]=="channel"
-    local floor=channel and (101+p%3) or (winter(s) and base+64 or base)
+    local floor=winter(s) and base+64 or base
     apply(c.ground,floor)
     drawShore(c,s,p)
     local prop=I.TerrainSprite(s,p)
@@ -509,15 +545,19 @@ function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     local onTrack=s.scenario and s.scenario.sites and s.scenario.sites[p]=="rail"
     apply(c.track,onTrack and marker~="rail" and 58 or nil)
     apply(c.objective,(not onUnit and not onGround and I.ObjectSprite(s,p,marker)) or nil)
-    apply(c.hazard,onGround and not channel and I.ObjectSprite(s,p,marker) or nil)
+    apply(c.hazard,marker=="strike" and I.ObjectSprite(s,p,marker) or nil)
+    drawFlood(c,s,p,marker)
     apply(c.unitMark,(onUnit and scenarioArt[marker]) or nil)
     apply(c.pod,pod and 13 or nil)
     apply(c.emerge,emerging and s.queued[p] and 26 or nil)
     local color=action=="attack" and gold or mint
     apply(c.fill,(available or incoming) and 24 or nil,available and color or dangerRed,available and 0.30 or 0.24)
     apply(c.range,available and 25 or nil,color,0.72)
-    apply(c.selection,(selected or aim) and 25 or nil,gold,1)
+    apply(c.selection,(selected or aim) and 25 or nil,aim and gold or selectionColor,1)
     local model=u and (u.hp<=0 and 23 or sprite[u.kind])
+    local crew=s.scenario and s.scenario.props[p]
+    apply(c.crewOutline,selected and crew and outlines[crew.kind] or nil)
+    apply(c.unitOutline,selected and u and u.hp>0 and outlines[u.kind] or nil)
     apply(c.unit,model,u and u.acted and spent or nil)
     if R.WebAt(s,p,u) then
         local house=s.terrain[p]=="building"
@@ -530,7 +570,6 @@ function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     else c.web:Hide() end
     local burningQuarter=defeated and (terrain=="building" or (s.ruins and s.ruins[p]))
     apply(c.blaze,burningQuarter and 14 or nil)
-    local crew=s.scenario and s.scenario.props[p]
     local burningUnit=(u and u.burning) or (crew and crew.burning)
     local effect=not burningQuarter and (burningUnit and 98 or (s.fire[p] and 14) or (s.smoke[p] and 15))
     apply(c.status,effect or nil)
@@ -568,6 +607,7 @@ local function concealUnit(view,u)
     local drawn=R.UnitAt(view,u.pos)
     if not cell or not drawn or drawn.id~=u.id then return end
     conceal(cell.unit)
+    conceal(cell.unitOutline)
     conceal(cell.hp.bg)
     for _,part in ipairs(cell.hp.segments) do conceal(part) end
     conceal(cell.arrow); conceal(cell.rank.bg); conceal(cell.rank.label)
@@ -591,7 +631,7 @@ function I.ClearAnimation()
     stage.threadCount,stage.oldThreadCount=0,0
     if stage.web then stage.web:SetAlpha(1); stage.web=nil end
     stage.actor:Hide(); stage.burning:Hide(); stage.trailer:Hide(); stage.focus:Hide()
-    stage.ground:Hide()
+    stage.ground:Hide(); stage.sweep:Hide()
     for _,jet in ipairs(stage.jets) do jet:Hide() end
     stage.actor:SetSize(128*CELL_SCALE,128*CELL_SCALE)
     stage.actor.riftSlot=nil
@@ -900,6 +940,13 @@ local function rewind(t)
     local f=out and t/0.47 or (1-t)/0.53
     f=smooth(clamp(f))
     cameraEffect(0,-27*f,1-0.85*f)
+    if t<=0.21 or t>=0.84 then stage.sweep:Hide(); return end
+    local travel=(t-0.21)/0.63
+    local sweep=stage.sweep
+    sweep:ClearAllPoints()
+    sweep:SetPoint("TOPLEFT",stage.transition,"TOPLEFT",0,19-travel*(I.viewport:GetHeight()+38))
+    sweep:SetSize(I.viewport:GetWidth(),38)
+    apply(sweep,154,nil,0.33*math.sin(pi*travel))
 end
 
 -- Instant playback never locks the input. Give a skipped timeline or reset a
@@ -1098,7 +1145,7 @@ function I.Animate(frame,progress)
     elseif e.kind=="impact" or e.kind=="collision" then impact(frame,t)
     elseif e.kind=="emerge" then emerge(e,t)
     elseif e.kind=="ignition" or e.kind=="exhaust" or e.kind=="liftoff" then rocket(e,t)
-    elseif e.kind=="rewind" then rewind(t)
+    elseif e.kind=="rewind" or e.kind=="arrival" then rewind(t)
     elseif e.kind=="intent" then intention(e,t)
     elseif e.kind=="web" then web(e,t)
     elseif e.kind=="fissure" then fissure(e,t)

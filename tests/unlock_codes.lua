@@ -5,6 +5,7 @@ for line in io.lines("RiftWatch/RiftWatch.toc") do
 end
 AddonLoaded()
 local R=RiftWatch
+R.Replay.SetFast(true)
 local function visible(f)
     return f.shown and (not f.parent or visible(f.parent))
 end
@@ -61,11 +62,15 @@ assert(RiftWatchLeaderDB==saved and R.CanStartScenario("finale") and R.Leaders.V
 freshPicker()
 button("Рельсы Стальгорна"):Click()
 edit("iddqd")
+assert(R.CanStartScenario("finale") and note(success))
 input().scripts.OnEnterPressed(input())
-assert(not R.CanStartScenario("finale") and not note(success))
+assert(R.state.scenarioId=="convoy" and R.CanStartScenario("finale"))
+freshPicker()
+button("Рельсы Стальгорна"):Click()
 edit("0451")
+assert(R.CanStartScenario("finale") and note(success))
 input().scripts.OnEnterPressed(input())
-assert(R.state.scenarioId=="convoy" and R.state.seed==451 and not R.CanStartScenario("finale"))
+assert(R.state.scenarioId=="convoy" and R.state.seed==451 and R.CanStartScenario("finale"))
 
 for _,value in ipairs({"0451","IDDQD"}) do
     freshPicker()

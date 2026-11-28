@@ -23,9 +23,11 @@ local function setUpAndDeploy(spec, seed)
     if spec.id == "defense" then
         assert(s.startingEnemies[1].kind == (seed%2 == 0 and "firefly" or "hornet"), context)
     end
-    assert(#s.terrain == 64 and R.ScenarioLabel(s) ~= "", context)
+    assert(#s.terrain == 64 and (spec.id=="defense" or R.ScenarioLabel(s) ~= ""), context)
     local objectives=R.ObjectiveReport(s)
-    assert(#objectives==2 and objectives[1].id~=objectives[2].id,context)
+    local two=spec.id=="sluice" or spec.id=="beacons"
+    assert(#objectives==(two and 2 or 1),context)
+    if two then assert(objectives[1].id~=objectives[2].id,context) end
     local deployed = 0
     for p = 1, 64 do
         assert(s.terrain[p], context)
@@ -117,7 +119,7 @@ for _, id in ipairs(expected) do
 end
 
 local function fixture(id)
-    local s = assert(R.New(7, id))
+    local s = assert(R.New(7, id, nil, nil, 2))
     s.phase = "player"
     return s, s.scenario
 end

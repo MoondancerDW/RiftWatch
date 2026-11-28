@@ -278,7 +278,7 @@ class Playtest:
             start_battle = game.New
             with_balance = self.lua.eval(
                 "function(start, version) return function(seed, map, mode) "
-                "return start(seed, map, mode, version) end end"
+                "return start(seed, map, mode, version, version) end end"
             )
             game.New = with_balance(start_battle, balance_version)
             try:

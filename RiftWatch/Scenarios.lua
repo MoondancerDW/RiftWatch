@@ -1,24 +1,28 @@
 local R = RiftWatch
 R.BalanceVersion = 2
 
+function R.UsesOriginalObjectives(s)
+    return (s.ratingVersion or 0) >= 3
+end
+
 -- All layouts are original. Digits anchor local objects and their routes.
 local scenarios = {
     {id="defense", name="На подступах к Лесоречью", turns=4,
      normalOpening=1, normalLeadKinds={"firefly","hornet"}, normalWaves={1,1,2}, heroicFirstWave=1,
      openingHint="Начните с одного силитида. Чтобы спасти дом, попробуйте оттолкнуть жука и сбить линию его атаки.",
-     brief="Займите три подкопа, чтобы задержать выход роя. Мех на подкопе принимает 1 урон.",
+     brief="Защитите поселение. Передайте ход, когда свели к минимуму угрозы от роя.",
      summary="В Пороховом порту разгрузили судно из Танариса. В трюме нашли кладку силитидов, а у домов на берегу уже оседает земля.",
-     objective="Перекрыть три выхода роя.", maxReward=1},
+     objective="Удержать поселение до конца боя.", maxReward=1},
     {id="specimen", name="Феромоновый след", turns=4, normalWaves={1,2,2},
-     brief="Удержите носителя феромона в живых. Заведите его на янтарную метку, чтобы взять пробу.",
+     brief="Удержите носителя феромона в живых до конца боя.",
      summary="В брюшке тенетника созрел пахучий секрет. Гномьи натуралисты просят живого носителя. При гибели железа лопнет и заденет соседей.",
-     objective="Сохранить носителя. Дополнительная награда за пробу на янтарной метке.", maxReward=2,
+     objective="Сохранить носителя феромона живым.", maxReward=2,
      startKinds={"scorpion","firefly","hornet"},
      map={"###..~..","..B..~..",".F...B.#",".1..1...","..B.1.B.",".F....B.","....B..#","~~..#..."}},
     {id="convoy", name="Рельсы Стальгорна", turns=3, winter=true,
      brief="Поезд проходит две клетки после атак роя. Первый удар останавливает состав, второй уничтожает груз.",
      summary="Паровоз везёт вагон руды через заснеженный перевал. После атак роя он проходит две клетки. Первый удар остановит состав, второй уничтожит груз.",
-     objective="Провести поезд через три перегона. За остановленный, но уцелевший состав полагается часть награды.", maxReward=2,
+     objective="Сохранить поезд. Уцелевший состав со сломанной передачей даёт часть награды.", maxReward=2,
      map={"~..#...B","~..B....","..#..F..","12345678",".B.....B","..B~....","#..~..B.","##.~~..."}},
     {id="beacons", name="Огни над Гномреганом", turns=4, winter=true, normalWaves={1,1,2}, heroicFirstWave=1,
      brief="Ракеты стартуют на втором и четвёртом ходах. Выхлоп поражает четыре соседние клетки.",
@@ -26,25 +30,25 @@ local scenarios = {
      objective="Сохранить ракеты до запуска. За каждую запущенную ракету полагается награда.", maxReward=2,
      map={"..#..~~~","....B.~.","B....#..","..1.B...","..F...2.","B..#...B","....B...","~..##..."}},
     {id="reservists", name="Холодный резерв", turns=4, winter=true, normalWaves={1,1,1},
-     brief="Уберегите танки до третьего хода. Затем ими можно управлять и отталкивать цели выстрелом.",
+     brief="С третьего хода резервные танки выходят на связь. Сохраните их до конца боя.",
      summary="В заснеженном депо греют котлы двух паровых танков. С третьего хода каждый может пройти четыре клетки и оттолкнуть цель выстрелом.",
      objective="Сохранить оба резервных танка.", maxReward=2,
      map={"...##.B.","..B.....","~..#....","~.1.B.#.","....B.2.","..B.....",".#...B..","....~..~"}},
     {id="skyfire", name="Крылья над Лок Моданом", turns=4, normalWaves={1,1,2}, heroicFirstWave=1,
-     brief="До атак роя гиролёты накрывают отмеченный крест. Столкните силитида под залп.",
+     brief="До атак роя гиролёты уничтожают цели в отмеченной зоне.",
      summary="Звено гиролётов огибает озеро Лок и заходит на цель со стороны Телсамара. Пилоты отметили крестом место залпа. Вытолкните туда силитида.",
-     objective="Уничтожить хотя бы одного силитида авиазалпом.", maxReward=1,
+     objective="Удержать поселение, учитывая зоны авианалёта.", maxReward=1,
      map={"....B..#",".~.....#",".~....B.","B.......","....B...","...B...#","..B..F..","##.....~"}},
     {id="battery", name="Опытная батарея", turns=4,
      brief="Батарея перемещается на одну клетку и поражает две клетки подряд навесным залпом.",
      summary="У выработки гномы испытывают бронзовую мортиру. Её можно передвинуть на одну клетку. Залп навесом поражает две клетки подряд.",
-     objective="Защитить батарею и дважды вызвать её огонь.", maxReward=2,
+     objective="Сберечь опытную батарею до конца боя.", maxReward=2,
      map={"...B...#","...F....","...#..B.","..B....#","~...1...",".~.B..B.","..#..F..",".....#.."}},
     {id="mines", name="Сапёры Дун Морога", turns=4, winter=true, openingEnemies=4, waves={3,3},
      normalOpening=3, normalWaves={2,2,2},
-     brief="Взрывные руны уничтожают остановившихся на них. Заманите на разные руны двух силитидов.",
+     brief="Взрывные руны уничтожают остановившихся на них.",
      summary="У заснеженной штольни в Дун Мороге сапёры оставили восемь взрывных рун. Их медные зубцы видны над снегом. Руна уничтожает того, кто остановится на ней.",
-     objective="Заманить двух силитидов на разные руны.", maxReward=1,
+     objective="Удержать поселение. Взрывные руны можно использовать против роя.", maxReward=1,
      map={"..~..B..","..~.....","B.......","...B....","....#.B.",".B......","...#..B.","..##...."}},
     {id="sluice", name="Шлюзы старой штольни", turns=4, normalWaves={1,1,2}, heroicFirstWave=1,
      brief="У обеих секций плотины общая прочность 2. Прорыв затапливает 14 клеток русла.",
@@ -54,7 +58,7 @@ local scenarios = {
     {id="tide", name="Разбитая плотина", turns=3, waves={3,3},
      brief="Перед атаками роя вода затапливает очередную полосу. Кварталы прикрывают клетки за собой.",
      summary="Рой разбил дворфийскую плотину у лесопилки. Вода затапливает Болотину, захватывая за ход одну полосу. За каменными кварталами течение слабеет.",
-     objective="Выдержать три прилива, потеряв не более одной отметки среди жителей.", maxReward=1,
+     objective="Удержать поселение до конца прилива.", maxReward=1,
      map={"~~....#.","~..#..B.","~B......","~...B..#","~.#...B.","~.B.....","~....#B.","~~...###"}},
     {id="finale", name="Последний рубеж", turns=4, maxReward=2, requiresVictories=true,
      brief="Прядильщица бьёт по двум клеткам подряд. Удержите ратушу и уничтожьте босса до конца боя.",
@@ -130,7 +134,9 @@ function R.ScenarioSetup(s)
         z.specimenId=4
         local unit=s.units[z.specimenId]
         unit.hp,unit.maxHp=4,4
-        for _,p in ipairs(g[1]) do z.sites[p]="specimen" end
+        if not R.UsesOriginalObjectives(s) then
+            for _,p in ipairs(g[1]) do z.sites[p]="specimen" end
+        end
     elseif id=="convoy" then
         z.route={}
         for i,group in ipairs(g) do
@@ -726,10 +732,13 @@ end
 
 local function progress(s)
     local z,id=s.scenario,s.scenarioId
+    local original=R.UsesOriginalObjectives(s)
     if not z or not id or id=="defense" then
+        if original then return "",0 end
         return "Перекрытые выходы: "..(s.blocked or 0).." / 3",(s.blocked or 0)>=3 and 1 or 0
     elseif id=="specimen" then
         local living=alive(s,z.specimenId)
+        if original then return living and "Носитель жив" or "Носитель погиб",living and 1 or 0 end
         local scan=z.progress>0
         return (living and "Носитель жив" or "Носитель погиб").." · проба "..(scan and "взята" or "не взята"),
             living and (scan and 2 or 1) or 0
@@ -738,6 +747,7 @@ local function progress(s)
         if z.trainDirection then
             local status=z.delivered and "груз доставлен" or (not cart and "груз потерян" or
                 (z.stopped and "поезд остановлен" or "поезд в пути"))
+            if original then return status,cart and (z.stopped and 1 or 2) or 0 end
             return "Путь: "..z.progress.." / 6 клеток · "..status,z.delivered and 2 or (cart and 1 or 0)
         end
         local total=#z.route-1
@@ -759,12 +769,15 @@ local function progress(s)
         local n=countProps(z)
         return "Уцелевшие танки: "..n.." / 2"..(s.turn<3 and " · котлы греются" or " · готовы к бою"),n
     elseif id=="skyfire" then
+        if original then return "Гиролёты наносят удар до атак роя.",0 end
         return "Силитиды под авиазалпом: "..z.progress.." / 1",z.progress>=1 and 1 or 0
     elseif id=="battery" then
         local n=countProps(z)
+        if original then return n>0 and "Мортира цела" or "Мортира разбита",n end
         return (n>0 and "Мортира цела" or "Мортира разбита").." · залпы "..z.shots.." / 2",
             n+(z.shots>=2 and 1 or 0)
     elseif id=="mines" then
+        if original then return "Взрывные руны срабатывают один раз.",0 end
         return "Силитиды на рунах: "..z.progress.." / 2",z.progress>=2 and 1 or 0
     elseif id=="sluice" then
         if z.damHP then
@@ -773,8 +786,15 @@ local function progress(s)
         end
         return "Разбитые заслонки: "..z.progress.." / 2",z.progress
     elseif id=="finale" then
+        if original then
+            local hall=z.props[z.hallPos]
+            local boss=s.units[z.bossId]
+            local label=R.BossObjectives(s)
+            return label,(hall and hall.hp==hall.maxHp and 1 or 0)+(boss.hp==0 and 1 or 0)
+        end
         return R.BossObjectives(s)
     elseif id=="tide" then
+        if original then return "Прилив затопляет отмеченную полосу до атак роя.",0 end
         return "Потери среди жителей: "..(s.losses or 0).." / 1",(s.losses or 0)<=1 and 1 or 0
     end
     return "",0
@@ -788,23 +808,30 @@ function R.ScenarioLabel(s)
     return label
 end
 
+local currentRewards = {
+    defense=0, specimen=1, convoy=2, beacons=2, reservists=2, skyfire=0,
+    battery=1, mines=0, sluice=1, tide=0, finale=2,
+}
+
+local function rewardLimit(s)
+    local id=s.scenarioId or "defense"
+    if R.UsesOriginalObjectives(s) then return currentRewards[id] end
+    local maxReward=R.ScenarioById[id].maxReward
+    if s.scenarioId=="sluice" and s.scenario and not s.scenario.damHP then maxReward=2 end
+    return maxReward
+end
+
 function R.ScenarioObjectiveValue(s)
     local _,reward=progress(s)
-    local spec=R.ScenarioById[s.scenarioId or "defense"]
-    local maxReward=spec.maxReward
-    if s.scenarioId=="sluice" and s.scenario and not s.scenario.damHP then maxReward=2 end
     -- A victory settles the reward before surviving enemies leave the board.
     if s.phase=="won" and s.reputation then reward=s.reputation end
-    return reward,maxReward
+    return reward,rewardLimit(s)
 end
 
 function R.ScenarioFinish(s,survived)
     local label,reward=progress(s)
-    local spec=R.ScenarioById[s.scenarioId or "defense"]
     if s.scenario then s.scenario.finalLabel=label end
-    local maxReward=spec.maxReward
-    if s.scenarioId=="sluice" and s.scenario and not s.scenario.damHP then maxReward=2 end
-    s.scenarioSuccess=survived and reward>=maxReward or false
+    s.scenarioSuccess=survived and reward>=rewardLimit(s) or false
     return survived and reward or 0
 end
 
@@ -850,6 +877,9 @@ function R.ScenarioMarker(s,p)
         return propNames[prop.kind].." "..prop.hp.."/"..prop.maxHp,info,propIcons[prop.kind]
     end
     if z.specimenId and alive(s,z.specimenId) and s.units[z.specimenId].pos==p then
+        if R.UsesOriginalObjectives(s) then
+            return "Носитель феромона","Сохраните его живым. При гибели кислота наносит 1 урон четырём соседям.","specimen"
+        end
         return "Носитель феромона","Нужен живым. При гибели наносит 1 урон четырём соседям. За пробу на метке — дополнительная награда.","specimen"
     end
     if z.trainDirection and z.sites[p]=="rail" then
@@ -866,6 +896,8 @@ function R.ScenarioMarker(s,p)
     elseif hazard=="exhaust" and not rocketStatus(s,p) then
         hazard=nil
     end
-    local m=marks[hazard or z.sites[p]]
+    local marker=hazard or z.sites[p]
+    if (marker=="water" or marker=="channel") and (s.terrain[p]=="building" or s.terrain[p]=="water") then return end
+    local m=marks[marker]
     if m then return m[1],m[2],m[3] end
 end

@@ -46,7 +46,7 @@ local function verify(s)
     assert(s.turn >= 1 and s.turn <= s.turns)
 end
 local function world()
-    local s=R.New(27)
+    local s=R.New(27,nil,nil,nil,2)
     for i=1,64 do s.terrain[i]="ground" end
     s.units,s.buildings,s.mountains,s.spawns,s.queued,s.fire,s.smoke,s.ice={},{},{},{},{},{},{},{}
     s.phase,s.gridDefense,s.pod="player",0,nil
@@ -184,7 +184,8 @@ for seed=1,256 do
         verify(s)
     end
     if s.phase=="won" then won=won+1; firstWin=firstWin or seed else lost=lost+1; firstLoss=firstLoss or seed end
-    blocks=blocks+s.blocked; rewards=rewards+s.reputation
+    local bonuses=R.ObjectiveTally(s)
+    blocks=blocks+s.blocked; rewards=rewards+s.reputation+bonuses
 end
 local nLayouts=0; for _ in pairs(layouts) do nLayouts=nLayouts+1 end
 assert(lost>0 and won>0 and pods>0 and rewards>0 and attacks>0 and moves>0 and repairs>0)

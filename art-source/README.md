@@ -9,6 +9,7 @@
 ```powershell
 python -m pip install -r requirements.txt
 python pack_art.py --output build --preview objects.png
+python pack_board_overlays.py --source build --output build
 python pack_finale.py --output build --preview finale-art.png
 python pack_medals.py --output build --preview medal-options.png
 ```
@@ -19,7 +20,9 @@ python pack_medals.py --output build --preview medal-options.png
 
 `pack_finale.py` создаёт атлас `Finale.tga` с Прядильщицей разлома, её портретом, ратушей и руинами. Обзор с `--preview` показывает все три варианта босса и ратушу. В исходном проекте `python tools/pack_finale.py` пересобирает этот атлас в каталог аддона.
 
-`pack_medals.py` собирает семь рангов от D до SSS в `Medals.tga`. Параметр `--preview` сохраняет три художественных варианта ранга A для сравнения.
+`pack_board_overlays.py` собирает `BoardOverlays.tga` с контурами техники, штриховкой и границей затопления. Силуэты берутся из готовых атласов `Units.tga` и `Fieldwork.tga`.
+
+`pack_medals.py` собирает семь рангов от D до SSS в `Medals.tga`. Ранг SSS использует процедурный рисунок каменной пластины. Параметр `--preview` сохраняет три художественных варианта ранга A для сравнения.
 
 ### Состав
 

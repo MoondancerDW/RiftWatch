@@ -5,7 +5,7 @@ dofile("RiftWatch/Scenarios.lua")
 dofile("RiftWatch/Score.lua")
 
 local now, nextResult, group = 0, nil, "solo"
-local units, raidRows, packets = {}, {}, {}
+local units, raidRows, packets, currentPackets = {}, {}, {}, {}
 local registrations = 0
 LE_PARTY_CATEGORY_INSTANCE = 2
 RAID_CLASS_COLORS = {MAGE={r=0.2,g=0.7,b=1}}
@@ -38,6 +38,10 @@ C_ChatInfo = {
     end,
     SendAddonMessage=function(prefix,payload,distribution)
         assert(prefix=="RiftWatchLB" and #payload<=240 and distribution==group)
+        if payload:sub(1,1)=="V" then
+            currentPackets[#currentPackets+1]={payload,distribution,now}
+            return
+        end
         packets[#packets+1]={payload,distribution,now}
         local result=nextResult
         nextResult=nil
@@ -61,6 +65,11 @@ end
 
 dofile("RiftWatch/Leaders.lua")
 local L=RiftWatch.Leaders
+local oldVersion=RiftWatch.LegacyRatingVersion
+local function legacyRows(map) return L.Rows(map,oldVersion) end
+local function legacyRecord(map,score,grade,difficulty)
+    return L.Record(map,score,grade,difficulty,oldVersion)
+end
 RiftWatchLeaderDB={version=1,peers={},best={
     defense={score=730,grade="B"}, convoy={score=731,grade="B"},
 }}
@@ -87,13 +96,13 @@ assert(L.Record("defense",945,"S","normal",1) and L.Rows("defense",true)[1].scor
 assert(not L.Record("defense",945,"S","normal"))
 RiftWatchLeaderDB=nil
 assert(L.Status()=="solo" and not L.Sync() and #L.Rows()==0)
-assert(L.Record("defense",900,"A"))
-assert(L.Record("convoy",970,"A") and L.Record("convoy",970,"S"))
-assert(not L.Record("convoy",917,"A") and not L.Record("convoy",970,"S"))
-assert(not L.Record("convoy",1001,"S") and not L.Record("madeup",1000,"S"))
-assert(not L.Record("defense",970,"B") and not L.Record("defense",944,"S"))
-assert(not L.Record("defense",0/0,"D") and not L.Record("defense",900.5,"A"))
-local mine=L.Rows()[1]
+assert(legacyRecord("defense",900,"A"))
+assert(legacyRecord("convoy",970,"A") and legacyRecord("convoy",970,"S"))
+assert(not legacyRecord("convoy",917,"A") and not legacyRecord("convoy",970,"S"))
+assert(not legacyRecord("convoy",1001,"S") and not legacyRecord("madeup",1000,"S"))
+assert(not legacyRecord("defense",970,"B") and not legacyRecord("defense",944,"S"))
+assert(not legacyRecord("defense",0/0,"D") and not legacyRecord("defense",900.5,"A"))
+local mine=legacyRows()[1]
 assert(mine.mine and mine.name=="Вы" and mine.mapId=="convoy" and mine.score==970 and mine.grade=="S" and mine.total==1870)
 
 units.player={"Branna",nil,"WARRIOR"}
@@ -131,11 +140,11 @@ receive("Liris-OtherRealm","3R:defense,990,S,n\n")
 receive("Liris-OtherRealm","3R:defense,990,S,n;"..string.rep("x",241))
 receive("Liris-OtherRealm","3R:defense,990,S,n;skyfire,780,S,n")
 receive("Liris-OtherRealm","3R:defense,990,S,n;foo,800,A,n")
-local rows=L.Rows()
+local rows=legacyRows()
 assert(#rows==3 and rows[1].name=="Liris" and rows[1].realm=="OtherRealm" and rows[1].class=="MAGE")
 assert(rows[1].score==975 and rows[1].total==1730 and rows[2].mine and rows[2].name=="Branna")
 assert(rows[3].name=="Sivi" and rows[3].score==970)
-assert(L.Rows("defense")[1].score==975 and #L.Rows("skyfire")==1 and L.Rows("none")[1]==nil)
+assert(legacyRows("defense")[1].score==975 and #legacyRows("skyfire")==1 and legacyRows("none")[1]==nil)
 assert(L.ClassColor("MAGE")[1]==0.2 and L.ClassColor("PRIEST")[1]==1 and L.ClassColor(nil)[1]>0)
 
 step(2)
@@ -149,7 +158,7 @@ assert(#packets==2)
 
 -- A record send is retried once after a temporary denial. Repeated sync clicks coalesce.
 nextResult=3
-assert(L.Record("tide",500,"C") and L.Sync() and L.Sync())
+assert(legacyRecord("tide",500,"C") and L.Sync() and L.Sync())
 step(1)
 assert(#packets==3 and packets[3][1]=="3H:defense,900,A,n;convoy,970,S,n;tide,500,C,n")
 step(2)
@@ -158,14 +167,14 @@ step(2)
 assert(#packets==4)
 
 -- Switching group type replaces pending requests and rejects the old sender scope.
-assert(L.Record("defense",946,"A"))
+assert(legacyRecord("defense",946,"A"))
 group="RAID"
 raidRows={{"Branna-MoongladeForest","WARRIOR"},{"Nori-StarGrove","DRUID"}}
 event("GROUP_ROSTER_UPDATE")
 receive("Liris-OtherRealm","3R:defense,1000,S,n","PARTY")
 receive("Nori-StarGrove","3R:specimen,420,C,n")
 step(2)
-assert(#packets==5 and packets[5][2]=="RAID" and L.Rows("specimen")[1].class=="DRUID")
+assert(#packets==5 and packets[5][2]=="RAID" and legacyRows("specimen")[1].class=="DRUID")
 
 group="INSTANCE_CHAT"
 units.party1={"Kai","OtherRealm","PALADIN"}
@@ -175,42 +184,53 @@ event("UNIT_NAME_UPDATE","target")
 receive("Kai-OtherRealm","3R:specimen,665,B,n")
 step(2)
 assert(#packets==6 and packets[6][2]=="INSTANCE_CHAT")
-assert(L.Rows("specimen")[1].name=="Kai")
+assert(legacyRows("specimen")[1].name=="Kai")
 
 group="solo"
 event("GROUP_ROSTER_UPDATE")
 event("UNIT_NAME_UPDATE")
 step(6)
-assert(#packets==6 and not L.Sync() and L.Status()=="solo" and #L.Rows()==5)
+assert(#packets==6 and not L.Sync() and L.Status()=="solo" and #legacyRows()==5)
 local previous=RiftWatchLeaderDB
 dofile("RiftWatch/Leaders.lua")
-assert(RiftWatchLeaderDB==previous and #RiftWatch.Leaders.Rows()==5)
-assert(RiftWatch.Leaders.Rows("defense")[2].score==946)
+assert(RiftWatchLeaderDB==previous and #RiftWatch.Leaders.Rows(nil,oldVersion)==5)
+assert(RiftWatch.Leaders.Rows("defense",oldVersion)[2].score==946)
 L=RiftWatch.Leaders
-assert(L.Record("defense",1360,"SSS","heroic"))
-assert(not L.Record("defense",1360,"SSS","normal"))
-assert(not L.Record("convoy",1359,"SSS","heroic"))
-assert(not L.Record("convoy",1361,"SS","heroic"))
-assert(not L.Record("convoy",1229,"SS","heroic"))
-assert(L.Rows("defense")[1].difficulty=="heroic" and L.Rows()[1].grade=="SSS")
+assert(legacyRecord("defense",1360,"SSS","heroic"))
+assert(not legacyRecord("defense",1360,"SSS","normal"))
+assert(not legacyRecord("convoy",1359,"SSS","heroic"))
+assert(not legacyRecord("convoy",1361,"SS","heroic"))
+assert(not legacyRecord("convoy",1229,"SS","heroic"))
+assert(legacyRows("defense")[1].difficulty=="heroic" and legacyRows()[1].grade=="SSS")
 group="PARTY"
 event("PLAYER_LOGIN")
 units.party1={"Liris","Other Realm","MAGE"}
 event("GROUP_ROSTER_UPDATE")
 receive("Liris-OtherRealm","3R:convoy,1359,SS,h;defense,995,S,n;beacons,540,B,h")
-assert(L.Rows("convoy")[1].difficulty=="heroic" and L.Rows("convoy")[1].score==1359)
-assert(L.Rows("beacons")[1].grade=="B" and L.Rows("beacons")[1].score==540)
+assert(legacyRows("convoy")[1].difficulty=="heroic" and legacyRows("convoy")[1].score==1359)
+assert(legacyRows("beacons")[1].grade=="B" and legacyRows("beacons")[1].score==540)
 receive("Liris-OtherRealm","3R:beacons,550,B,n")
-assert(L.Rows("beacons")[1].score==540,"The lower participation threshold applies only to Heroic")
+assert(legacyRows("beacons")[1].score==540,"The lower participation threshold applies only to Heroic")
 receive("Liris-OtherRealm","3R:convoy,1360,SSS,n")
-assert(L.Rows("convoy")[1].score==1359,"Normal record claimed a Heroic rank")
+assert(legacyRows("convoy")[1].score==1359,"Normal record claimed a Heroic rank")
 receive("Liris-OtherRealm","3R:convoy,1360,SSS,h")
-assert(L.Rows("convoy")[1].grade=="SSS" and not L.HasVictory("convoy"),
+assert(legacyRows("convoy")[1].grade=="SSS" and not L.HasVictory("convoy"),
     "remote record must not unlock local progression")
 for _,spec in ipairs(RiftWatch.Scenarios) do
-    assert(L.Record(spec.id,1360,"SSS","heroic") or spec.id=="defense")
+    assert(legacyRecord(spec.id,1360,"SSS","heroic") or spec.id=="defense")
 end
 step(5)
 local _,mapCount=packets[#packets][1]:gsub(",", "")
 assert(mapCount==3*#RiftWatch.Scenarios,"whole heroic leaderboard packet should fit")
+assert(#L.Rows()==0,"0.15 wire packets must stay in the compatible leaderboard")
+assert(L.Record("convoy",968,"S","normal"))
+assert(L.Rows("convoy")[1].score==968 and legacyRows("convoy")[1].score==1360)
+assert(RiftWatchLeaderDB.best.convoy.score==1360 and RiftWatchLeaderDB.ratingTables[RiftWatch.RatingVersion].best.convoy.score==968)
+local currentVersion="V"..RiftWatch.RatingVersion
+local currentCount=#currentPackets
+receive("Liris-OtherRealm",currentVersion.."H:beacons,880,A,n")
+receive("Liris-OtherRealm","V896R:beacons,990,S,n")
+assert(L.Rows("beacons")[1].score==880 and legacyRows("beacons")[2].score==540)
+step(4)
+assert(#currentPackets==currentCount+1 and currentPackets[#currentPackets][1]==currentVersion.."R:convoy,968,S,n")
 print("Leader sharing passed: migration, victory gate, mixed modes, score bands, sort, class, scopes, retries, no relaying.")

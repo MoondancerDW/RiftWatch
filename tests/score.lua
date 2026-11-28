@@ -1,7 +1,7 @@
 -- From the project root: lua5.1 tests/score.lua
 RiftWatch = {
-    ScenarioObjectiveValue=function(s) return s.main,2 end,
-    ObjectiveTally=function(s) return s.extras,2 end,
+    ScenarioObjectiveValue=function(s) return s.main,s.mainTotal or 2 end,
+    ObjectiveTally=function(s) return s.extras,s.extrasTotal or 2 end,
 }
 dofile("RiftWatch/Score.lua")
 local R=RiftWatch
@@ -81,6 +81,26 @@ s.phase="won"
 assert(R.Score(s).rows[1].points==380)
 s.balanceVersion,s.phase=nil,"lost"
 assert(R.Score(s).rows[1].points==0,"In-progress battles keep their previous scoring")
+
+s.ratingVersion,s.phase,s.difficulty=R.RatingVersion,"won","normal"
+s.losses,s.scoreStats.mechDamage=0,0
+s.main,s.mainTotal,s.extras,s.extrasTotal=0,0,1,1
+local bonusOnly=R.Score(s)
+assert(bonusOnly.ratingVersion==R.RatingVersion and bonusOnly.total==1000 and bonusOnly.grade=="S")
+assert(bonusOnly.rows[3].max==0 and bonusOnly.rows[4].max==250 and bonusOnly.rows[4].points==250)
+s.extras=0
+assert(R.Score(s).grade~="S" and R.Score(s).rows[4].points==0)
+s.difficulty="heroic"
+s.main,s.mainTotal,s.extrasTotal=2,2,0
+local missionOnly=R.Score(s)
+assert(missionOnly.total==1360 and missionOnly.grade=="SSS" and missionOnly.rows[3].points==365)
+s.main=1
+assert(R.Score(s).rows[3].points==182 and R.Score(s).grade=="A")
+s.main,s.mainTotal=0,0
+assert(R.Score(s).rows[3].points==365 and R.Score(s).grade=="SSS")
+s.phase="lost"
+assert(R.Score(s).rows[3].points==0)
+assert(R.ScoreGuide():find("пропорционально",1,true) and R.ScoreGuide(R.LegacyRatingVersion):find("1360",1,true))
 
 local victories=0
 R.Leaders={RecordVictory=function(map) assert(map=="defense"); victories=victories+1 end}

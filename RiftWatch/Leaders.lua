@@ -13,10 +13,18 @@ local classColors = {
 }
 local defaultColor = {0.89,0.91,0.94}
 local frame = CreateFrame("Frame", "RiftWatchLeadersEvents")
-local roster, helloReceived = {}, {}
+local ratingVersions = {R.LegacyRatingVersion, R.RatingVersion}
+local function newProtocols()
+    local states={}
+    for _,version in ipairs(ratingVersions) do
+        states[version]={lastSend=-math.huge,helloReceived={}}
+    end
+    return states
+end
+local roster, protocols = {}, newProtocols()
 local channel, signature, transport
-local pending, sendAt, waitingUntil
-local nextSend, nextRequest, lastSend = 0, 0, -math.huge
+local waitingUntil
+local nextSend, nextRequest = 0, 0
 local elapsedTime = 0
 
 local function clock()
@@ -28,8 +36,8 @@ local function notify()
     if Leaders.OnChange then Leaders.OnChange() end
 end
 
-local function validRecord(id, score, grade, difficulty, balanceVersion)
-    return R.ScenarioById[id] and R.ScoreRecordValid(score,grade,difficulty,balanceVersion)
+local function validRecord(id, score, grade, difficulty, ratingVersion)
+    return R.ScenarioById[id] and R.ScoreRecordValid(score,grade,difficulty,ratingVersion)
 end
 
 local function better(record, old)
@@ -61,6 +69,24 @@ local function database()
     end
     if type(db.wins)~="table" then db.wins={} end
     return db
+end
+
+-- Keep the original best/peers slots readable by 0.15, including on rollback.
+local function ratingTable(ratingVersion, create)
+    local db=database()
+    if ratingVersion==R.LegacyRatingVersion then return db end
+    if ratingVersion==1 then
+        if create and not db.archive then db.archive={best={},peers={}} end
+        return db.archive
+    end
+    if type(db.ratingTables)~="table" then db.ratingTables={} end
+    local tables=db.ratingTables
+    if create and not tables[ratingVersion] then tables[ratingVersion]={best={},peers={}} end
+    return tables[ratingVersion]
+end
+
+local function supportedRating(version)
+    return version==R.LegacyRatingVersion or version==R.RatingVersion
 end
 
 function Leaders.HasVictory(id)
@@ -158,12 +184,9 @@ function Leaders.HasArchive()
     return db.archive~=nil and (next(db.archive.best)~=nil or next(db.archive.peers)~=nil)
 end
 
-function Leaders.Rows(mapId, archived)
-    local db = database()
-    if archived then
-        db=db.archive
-        if not db then return {} end
-    end
+function Leaders.Rows(mapId, ratingVersion)
+    local db = ratingTable(ratingVersion==true and 1 or ratingVersion or R.RatingVersion)
+    if not db then return {} end
     local rows = {}
     local player = rosterIdentity("player") or {name="Вы",realm=""}
     rows[#rows+1] = makeRow(player,db.best,mapId,true)
@@ -181,8 +204,9 @@ function Leaders.Rows(mapId, archived)
     return rows
 end
 
-local function encode(kind)
-    local best = database().best
+local function encode(kind,ratingVersion)
+    local board=ratingTable(ratingVersion)
+    local best=board and board.best or {}
     local fields = {}
     for _,spec in ipairs(R.Scenarios) do
         local record = best[spec.id]
@@ -191,22 +215,30 @@ local function encode(kind)
             fields[#fields+1]=spec.id..","..record.score..","..record.grade..","..mode
         end
     end
-    return "3"..kind..":"..table.concat(fields,";")
+    local format=ratingVersion==R.LegacyRatingVersion and "3" or ("V"..ratingVersion)
+    return format..kind..":"..table.concat(fields,";")
 end
 
 local function decode(text)
     if type(text)~="string" or #text>maxMessage then return end
     local kind,data = text:match("^3([HR]):(.*)$")
+    local ratingVersion=R.LegacyRatingVersion
+    if not kind then
+        local version
+        version,kind,data=text:match("^V([1-9]%d*)([HR]):(.*)$")
+        ratingVersion=tonumber(version)
+        if ratingVersion~=R.RatingVersion then return end
+    end
     if not data or data:find("^;") or data:find(";;",1,true) or data:find(";$") then return end
     local records = {}
     for field in data:gmatch("[^;]+") do
         local id,digits,grade,mode=field:match("^([a-z]+),(%d+),([A-Z]+),([nh])$")
         local difficulty=mode=="h" and "heroic" or "normal"
         local score = tonumber(digits)
-        if not id or #digits>4 or records[id] or not validRecord(id,score,grade,difficulty) then return end
+        if not id or #digits>4 or records[id] or not validRecord(id,score,grade,difficulty,ratingVersion) then return end
         records[id] = {score=score,grade=grade,difficulty=difficulty}
     end
-    return kind,records
+    return kind,records,ratingVersion
 end
 
 local function trimPeers(peers)
@@ -218,9 +250,9 @@ local function trimPeers(peers)
     if count>maxPeers and oldest then peers[oldest]=nil end
 end
 
-local function merge(who, records)
+local function merge(who, records, ratingVersion)
     if not next(records) then return end
-    local db = database()
+    local db = ratingTable(ratingVersion,true)
     local peer = db.peers[who.key]
     local changed = not peer or (who.class and peer.class~=who.class)
     if not peer then
@@ -248,39 +280,51 @@ end
 local function tick(_, elapsed)
     elapsedTime=elapsedTime+elapsed
     local now = clock()
-    if pending and now>=sendAt and now>=nextSend then
-        local packet = pending
-        pending = nil
-        local text = encode(packet.kind)
+    local chosen, hasPending
+    for _,ratingVersion in ipairs(ratingVersions) do
+        local protocol=protocols[ratingVersion]
+        if protocol.pending then
+            hasPending=true
+            if now>=protocol.sendAt and (not chosen or protocol.sendAt<protocols[chosen].sendAt) then
+                chosen=ratingVersion
+            end
+        end
+    end
+    if chosen and now>=nextSend then
+        local protocol=protocols[chosen]
+        local packet = protocol.pending
+        protocol.pending = nil
+        local text = encode(packet.kind, chosen)
         if #text<=maxMessage then
             local ok,result = pcall(transport,prefix,text,channel)
             nextSend=now+1
             if ok and (result==nil or result==true or result==0) then
-                lastSend=now
+                protocol.lastSend=now
             elseif packet.retry then
                 packet.retry=false
-                pending,sendAt=packet,now+1.5
+                protocol.pending,protocol.sendAt=packet,now+1.5
             end
         end
     end
     if waitingUntil and now>=waitingUntil then waitingUntil=nil; notify() end
-    if not pending and not waitingUntil and (GetTime or not channel) then frame:SetScript("OnUpdate",nil) end
+    if not hasPending and not waitingUntil and (GetTime or not channel) then frame:SetScript("OnUpdate",nil) end
 end
 
-local function schedule(kind, now)
-    if pending and (pending.kind=="H" or kind=="R") then return end
+local function schedule(kind, now, ratingVersion)
+    local protocol=protocols[ratingVersion]
+    if protocol.pending and (protocol.pending.kind=="H" or kind=="R") then return end
     local player = rosterIdentity("player")
     local hash = 0
     for i=1,#(player and player.key or "") do hash=(hash*33+player.key:byte(i))%29 end
-    pending={kind=kind,retry=true}
-    sendAt=now+0.12+hash/70
+    protocol.pending={kind=kind,retry=true}
+    protocol.sendAt=now+0.12+hash/70
     frame:SetScript("OnUpdate",tick)
 end
 
 local function request(now)
     nextRequest=now+6
     waitingUntil=now+3.5
-    schedule("H",now)
+    for _,ratingVersion in ipairs(ratingVersions) do schedule("H",now,ratingVersion) end
     notify()
 end
 
@@ -307,9 +351,7 @@ local function refreshGroup()
     local group = route and route..":"..table.concat(keys,",") or nil
     roster,channel=members,route
     if group~=signature then
-        signature,helloReceived=group,{}
-        pending,waitingUntil=nil,nil
-        lastSend=-math.huge
+        signature,protocols,waitingUntil=group,newProtocols(),nil
         if transport and route and #keys>0 then request(clock()) else notify() end
     end
 end
@@ -322,17 +364,16 @@ function Leaders.Sync()
     return true
 end
 
-function Leaders.Record(mapId, score, grade, difficulty, balanceVersion)
+function Leaders.Record(mapId, score, grade, difficulty, ratingVersion)
     difficulty=difficulty or "normal"
-    if not validRecord(mapId,score,grade,difficulty,balanceVersion) then return false end
-    local db = database()
-    local archived = balanceVersion==1
-    if archived and not db.archive then db.archive={best={},peers={}} end
-    local best = archived and db.archive.best or db.best
+    ratingVersion=ratingVersion or R.RatingVersion
+    if (ratingVersion~=1 and not supportedRating(ratingVersion)) or
+        not validRecord(mapId,score,grade,difficulty,ratingVersion) then return false end
+    local best = ratingTable(ratingVersion,true).best
     local record={score=score,grade=grade,difficulty=difficulty}
     if not better(record,best[mapId]) then return false end
     best[mapId]=record
-    if not archived and channel and transport then schedule("R",clock()) end
+    if supportedRating(ratingVersion) and channel and transport then schedule("R",clock(),ratingVersion) end
     notify()
     return true
 end
@@ -343,14 +384,16 @@ local function receive(tag, message, distribution, sender)
     local senderIdentity = identity(name or sender,realm)
     local who = senderIdentity and roster[senderIdentity.key]
     if not who then return end
-    local kind, records = decode(message)
+    local kind, records, ratingVersion = decode(message)
     if not kind then return end
-    merge(who,records)
+    merge(who,records,ratingVersion)
     if kind=="H" then
         local now=clock()
-        if not helloReceived[who.key] or now-helloReceived[who.key]>=5 then
-            helloReceived[who.key]=now
-            schedule("R",math.max(now,lastSend+2))
+        local protocol=protocols[ratingVersion]
+        local lastHello=protocol.helloReceived[who.key]
+        if not lastHello or now-lastHello>=5 then
+            protocol.helloReceived[who.key]=now
+            schedule("R",math.max(now,protocol.lastSend+2),ratingVersion)
         end
     end
 end

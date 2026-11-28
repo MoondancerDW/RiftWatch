@@ -86,6 +86,14 @@ assert(R.EndTurn(collapse) and collapse.phase=="lost" and collapse.losses==0)
 assert(collapse.ruins[14] and collapse.scenario.sites[14]=="hallRuins")
 assert(collapse.defeatReason=="Ратуша разрушена.")
 
+local breached,silenced=finalTurn("normal")
+breached.scenario.props[14].hp=3
+R.DamageUnit(breached,silenced,silenced.hp)
+assert(R.EndTurn(breached) and breached.phase=="won")
+local finalGoals=R.ObjectiveReport(breached)
+assert(finalGoals[1].done and finalGoals[2].failed)
+assert(breached.reputation==1 and not breached.scenarioSuccess)
+
 local anchored,spider=finalTurn("heroic")
 anchored.terrain[11],anchored.buildings[11],anchored.mountains[11]="water",nil,nil
 R.Checkpoint(anchored)
@@ -128,7 +136,10 @@ local function replay(mode,id,seed,deploy,orders)
         end
         assert(R.EndTurn(s))
     end
-    assert(s.phase=="won" and s.scenarioSuccess and s.reputation==2)
+    assert(s.phase=="won")
+    local hall=s.scenario.props[s.scenario.hallPos]
+    local pristine=hall.hp==hall.maxHp
+    assert(s.scenarioSuccess==pristine and s.reputation==(pristine and 2 or 1))
     return R.Score(s)
 end
 

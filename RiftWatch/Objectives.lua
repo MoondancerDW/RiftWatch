@@ -108,12 +108,128 @@ local function districtName(p)
     return string.char(65+(p-1)%8)..(1+math.floor((p-1)/8))
 end
 
+-- The pre-expansion generic objectives in Archive's local incident pools.
+local fieldBonusPools = {
+    defense={"gridDamage","mechDamage","block","killVek"},
+    mines={"gridDamage","mechDamage","block","killVek"},
+    sluice={"gridDamage","mechDamage","block","killVek"},
+    skyfire={"gridDamage","mechDamage","killVek"},
+    tide={"gridDamage","mechDamage","killVek"},
+}
+
+local function reached(status, ended)
+    return status and "complete" or ended and "failed" or "pending"
+end
+
+local function safety(damage, limit, ended)
+    return damage>limit and "failed" or ended and "complete" or "pending"
+end
+
+local function job(id, role, label, detail, value, target, status, hold, position)
+    return {id=id, role=role, label=label, detail=detail, value=value, target=target, status=status,
+        progress=value.." / "..target, hold=hold, position=position,
+        done=status=="complete", failed=status=="failed"}
+end
+
+local function holdStatus(value, target, ended)
+    if value==0 then return "failed" end
+    if not ended then return "pending" end
+    return value>=target and "complete" or "partial"
+end
+
+local function scenarioJobs(s, report, ended)
+    local id,z=s.scenarioId,s.scenario
+    if not z then return end
+    local value,target=R.ScenarioObjectiveValue(s)
+    if id=="specimen" then
+        local unit=s.units[z.specimenId]
+        report[#report+1]=job("carrier","scenario","Сохраните носителя феромона",
+            "Тенетник с феромонами должен пережить бой.",value,target,holdStatus(value,target,ended),true,unit and unit.pos)
+    elseif id=="convoy" then
+        report[#report+1]=job("train","scenario","Сохраните рудный поезд",
+            "Неповреждённый состав приносит полную награду, остановленный и уцелевший — половину.",
+            value,target,holdStatus(value,target,ended),true,z.cart)
+    elseif id=="beacons" then
+        for i=1,2 do
+            local p=z.groups[i][1]
+            local launched=z.sites[p]=="silo"
+            local status=launched and "complete" or (not z.props[p] or ended) and "failed" or "pending"
+            report[#report+1]=job("rocket"..i,"scenario","Дождитесь старта ракеты "..i,
+                "Защитите пусковую шахту до конца хода "..(i*2)..".",launched and 1 or 0,1,status,false,p)
+        end
+    elseif id=="reservists" then
+        report[#report+1]=job("tanks","scenario","Сохраните резервные танки",
+            "За каждый из двух танков, уцелевших к концу боя, полагается половина награды.",
+            value,target,holdStatus(value,target,ended),true)
+    elseif id=="battery" then
+        report[#report+1]=job("artillery","scenario","Сохраните опытную мортиру",
+            "Расчёт со своей машиной должен пережить бой.",value,target,holdStatus(value,target,ended),true)
+    elseif id=="sluice" then
+        report[#report+1]=job("dam","scenario","Пробейте плотину",
+            "Обе заслонки имеют общую прочность. Разрушение плотины затопит водовод.",
+            value,target,reached(value>=target,ended),false,z.damLeft)
+    elseif id=="finale" then
+        local boss=s.units[z.bossId]
+        local hall=z.props[z.hallPos]
+        local intact=hall and hall.hp==hall.maxHp and 1 or 0
+        report[#report+1]=job("killBoss","scenario","Победите Прядильщицу",
+            "Прядильщица должна погибнуть до конца боя.",boss.hp==0 and 1 or 0,1,
+            reached(boss.hp==0,ended),false,boss.pos)
+        report[#report+1]=job("keepHall","scenario","Сберегите ратушу без урона",
+            "Для полной награды ратуша должна пережить бой без урона.",
+            intact,1,holdStatus(intact,1,ended),true,z.hallPos)
+    end
+end
+
+local function genericJob(s, id, ended)
+    if id=="gridDamage" then
+        local value=s.losses or 0
+        return job(id,"bonus","Удержите потери в пределах двух",
+            "Потеряйте не больше двух отметок прочности кварталов.",value,2,safety(value,2,ended),true)
+    elseif id=="mechDamage" then
+        local value=s.scoreStats and s.scoreStats.mechDamage or 0
+        return job(id,"bonus","Получите не больше 3 урона по мехам",
+            "Суммарный урон по трём машинам. Ремонт не уменьшает этот счётчик.",
+            value,3,safety(value,3,ended),true)
+    elseif id=="block" then
+        local value=s.blocked or 0
+        return job(id,"bonus","Перекройте три выхода роя",
+            "Счётчик растёт при каждой заблокированной попытке выхода силитида.",
+            value,3,reached(value>=3,ended))
+    elseif id=="killVek" then
+        local value=0
+        for _,u in ipairs(s.units) do
+            if u.team=="enemy" and u.hp<=0 then value=value+1 end
+        end
+        -- The introductory opening has at most five enemies and uses the Easy quota.
+        local target=s.scenarioId=="defense" and s.difficulty=="normal" and 5 or 7
+        return job(id,"bonus","Уничтожьте "..target.." силитидов",
+            "Засчитываются все погибшие силитиды, включая жертв окружения и огня роя.",
+            value,target,reached(value>=target,ended))
+    end
+end
+
+local function crystalJob(s, ended)
+    local pod=s.pod
+    if not pod or pod.status=="incoming" then return end
+    local safe=pod.status=="collected" or pod.status=="secured" or pod.status=="field" and s.phase=="won"
+    local status=reached(safe,ended or pod.status=="destroyed")
+    return job("crystal","pod","Уберегите кристалл",
+        "Подберите кристалл мехом или оставьте его целым до победы.",
+        safe and 1 or 0,1,status,pod.status=="field",pod.status=="field" and pod.pos or nil)
+end
+
 function R.ObjectiveSetup(s)
     local id = s.scenarioId or "defense"
     local pool = profiles[id] or profiles.defense
     local salt = 0
     for i = 1, #id do salt = salt * 7 + id:byte(i) end
     local random = {rng=1+(s.seed*8191+salt-1)%2147483646}
+    if R.UsesOriginalObjectives(s) then
+        local bonusPool=fieldBonusPools[id]
+        s.objectives={ids=bonusPool and {bonusPool[R.Roll(random,#bonusPool)]} or {}}
+        return
+    end
     local themed, rotating = pool[1], pool[R.Roll(random,2)+1]
     local state = {ids={themed, rotating}}
     if themed == "district" or rotating == "district" then
@@ -137,6 +253,15 @@ function R.ObjectiveReport(s)
     local report = {}
     if not state then return report end
     local ended = s.phase == "lost" or s.phase == "won"
+    if R.UsesOriginalObjectives(s) then
+        scenarioJobs(s,report,ended)
+        for _,id in ipairs(state.ids) do
+            local entry=genericJob(s,id,ended)
+            if entry then report[#report+1]=entry end
+        end
+        report[#report+1]=crystalJob(s,ended)
+        return report
+    end
     for _,id in ipairs(state.ids) do
         local def = objectives[id]
         local value, failed, hold = state[id] or 0, false, false
@@ -148,20 +273,27 @@ function R.ObjectiveReport(s)
         local status = done and "complete" or (failed or ended) and "failed" or "pending"
         report[#report+1] = {id=id, label=def.label, detail=text, position=position,
             progress=math.min(value,def.target).." / "..def.target, value=value, target=def.target,
-            status=status, done=done, failed=status=="failed"}
+            status=status, role="bonus", hold=hold, done=done, failed=status=="failed"}
     end
     return report
 end
 
 function R.ObjectiveTally(s)
-    local report, done = R.ObjectiveReport(s), 0
-    for _,job in ipairs(report) do if job.done then done = done + 1 end end
-    return done, #report
+    local report,done,total=R.ObjectiveReport(s),0,0
+    for _,entry in ipairs(report) do
+        if entry.role=="bonus" then
+            total=total+1
+            if entry.done then done=done+1 end
+        end
+    end
+    return done,total
 end
 
 function R.ObjectiveRecord(s, key)
     local state = s.objectives
-    if state then state[key] = (state[key] or 0) + 1 end
+    if state and (not R.UsesOriginalObjectives(s) or key=="divert" or key=="squad") then
+        state[key]=(state[key] or 0)+1
+    end
 end
 
 function R.ObjectiveAreaClear(s, cells)
@@ -208,7 +340,7 @@ function R.ObjectiveAction(s, before, actor, kind)
     for id,previous in pairs(before) do
         local enemy = s.units[id]
         local shifted, hurt = enemy.pos~=previous.pos, enemy.hp<previous.hp
-        if shifted then markDistinct(s,"shove",id) end
+        if shifted and not R.UsesOriginalObjectives(s) then markDistinct(s,"shove",id) end
         if shifted or hurt then effective = true end
         if previous.house and s.buildings[previous.target]==previous.house then
             local target = R.Threats(s,enemy)[1]

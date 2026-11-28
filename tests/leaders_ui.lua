@@ -33,6 +33,7 @@ end
 function UnitClass(unit)
     if unit=="player" then return "Воин","WARRIOR" end
 end
+RiftWatchOnboardingDB={[R.CharacterKey()]=true}
 local status,syncs="solo",0
 R.Leaders.Status=function() return status end
 R.Leaders.Sync=function() syncs=syncs+1 end
@@ -49,7 +50,7 @@ press("Отмена")
 assert(R.Leaders.Record("convoy",973,"S"))
 assert(R.Leaders.Record("sluice",820,"A"))
 for i=1,12 do
-    RiftWatchLeaderDB.peers["fixture"..i]={
+    RiftWatchLeaderDB.ratingTables[R.RatingVersion].peers["fixture"..i]={
         name=i<=2 and "Вейла" or "Игрок"..i,
         realm=i==1 and "Долина" or "Шторм",
         class=i==1 and "MAGE" or "HUNTER",
@@ -58,6 +59,7 @@ for i=1,12 do
     }
 end
 SlashCmdList.RIFTWATCH("1")
+for _=1,40 do MockTick(.05) end
 local fast,leaders,sound=find(">>"),find("Лидеры"),find("Звук: вкл.")
 assert(fast.anchor[4]+fast.w < leaders.anchor[4] and leaders.anchor[4]+leaders.w < sound.anchor[4])
 assert(not fast.caption:IsShown(), "icon should replace the visible glyphs")
@@ -113,5 +115,15 @@ assert(m.rows[1].points:GetText()=="950" and m.rows[1].grade:GetText()=="S")
 assert(m.status:GetText():find("до обновления",1,true))
 press("Текущие")
 assert(not m.archived and m.map=="sluice" and m.rows[1].points:GetText()=="820")
+assert(R.Leaders.Record("sluice",900,"A","normal",R.LegacyRatingVersion))
+press("Рейтинг 0.15")
+assert(m.version==R.LegacyRatingVersion and m.map=="sluice" and m.sync:IsEnabled())
+assert(m.rows[1].points:GetText()=="900" and m.status:GetText():find("0.15",1,true))
+press("Как начисляются очки")
+assert(not visible(m) and find("К лидерам"))
+press("К лидерам")
+assert(visible(m) and m.version==R.LegacyRatingVersion and m.map=="sluice")
+press("Текущие")
+assert(not m.version and m.rows[1].points:GetText()=="820")
 press("Закрыть"); assert(not visible(m) and RiftWatchWindow:IsShown())
 print("Leaderboard UI: map picker, pagination, class and medal colors, legacy archive, live refresh and acceleration icon.")

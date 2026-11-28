@@ -10,7 +10,7 @@ end
 
 local viewFields = {
     "seed", "phase", "turn", "turns", "losses", "maxLosses", "gridDefense", "blocked", "reputation",
-    "scenarioId", "scenario", "scenarioSuccess", "defeatReason", "balanceVersion",
+    "scenarioId", "scenario", "scenarioSuccess", "defeatReason", "balanceVersion", "ratingVersion",
     "resetUsed", "terrain", "buildings", "ruins", "mountains", "ice", "deploy", "units",
     "fire", "smoke", "spawns", "queued", "queuedElites", "difficulty", "pod", "undoMoves", "log", "scoreStats", "objectives",
 }
@@ -26,6 +26,11 @@ local function snapshot(s)
     local view = {}
     for _, key in ipairs(viewFields) do view[key] = copy(s[key]) end
     return view
+end
+
+function Replay.Arrival(previous,s)
+    local nextView=snapshot(s)
+    return {{event={kind="arrival"},before=previous and snapshot(previous) or nextView,after=nextView}}
 end
 
 local recording
@@ -54,7 +59,7 @@ end
 
 local impactDurations = {push = 0.23, impact = 0.20, collision = 0.28, emerge = 0.83,
     intent = 0.36, web = 0.52, fissure = 0.60, train = 0.36,
-    ignition = 0.75, exhaust = 0.42, liftoff = 0.72, rewind = 0.94, repair = 0.32}
+    ignition = 0.75, exhaust = 0.42, liftoff = 0.72, rewind = 0.94, arrival = 0.94, repair = 0.32}
 local strikeDurations = {melee = 0.34, sting = 0.34, cannon = 0.40, spit = 0.43, artillery = 0.60}
 
 function Replay.Duration(frame)

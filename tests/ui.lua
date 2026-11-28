@@ -76,6 +76,9 @@ end
 assert(seed)
 R.state=nil
 SlashCmdList.RIFTWATCH(tostring(seed))
+assert(R.Iso.ordersLocked,"new battle should animate the arrival")
+for _=1,25 do MockTick(.06) end
+assert(not R.Iso.ordersLocked)
 local board, cells = assert(RiftWatchIsoInput), R.Iso.cells
 assert(#cells==64 and R.Iso.scene:GetWidth()==640 and R.Iso.scene:GetHeight()==320)
 assert(R.Iso.viewport.clipsChildren and board.mouseWheel)
@@ -438,6 +441,7 @@ end
 assert(s.phase=="won" or s.phase=="lost")
 click("Повторить эту карту"); click("Высадиться")
 assert(R.state.phase=="deploy" and R.state.seed==seed)
+settleAnimation()
 local stopAll,stops=R.Audio.StopAll,0
 R.Audio.StopAll=function(...) stops=stops+1; return stopAll(...) end
 SlashCmdList.RIFTWATCH(""); assert(not RiftWatchWindow:IsShown())
@@ -459,15 +463,18 @@ for _,spec in ipairs(R.Scenarios) do
     end
     assert(R.state==before,"selecting a card must wait for confirmation")
     click("Заменить миссию")
+    settleAnimation()
     assert(R.state.scenarioId==spec.id)
     for p=1,64 do
         local label=R.ScenarioMarker(R.state,p)
         if label then
             local channel=R.state.scenario.sites[p]=="channel"
             if channel then
-                assert(cells[p].ground.riftSlot==101+p%3 and not cells[p].objective:IsShown(),label)
+                assert(cells[p].floodTint and cells[p].floodTint:IsShown()
+                    and not cells[p].objective:IsShown(),label)
             else
-                assert(cells[p].objective:IsShown() or cells[p].unitMark:IsShown() or cells[p].hazard:IsShown(),label)
+                assert(cells[p].objective:IsShown() or cells[p].unitMark:IsShown() or cells[p].hazard:IsShown()
+                    or cells[p].floodTint and cells[p].floodTint:IsShown(),label)
             end
             hoverTile(p)
             local found=false
@@ -495,6 +502,7 @@ for _,spec in ipairs(R.Scenarios) do
 end
 assert(supported,"battery support must be reachable through the UI")
 click("Новая игра"); click("Случайная"); click("Заменить миссию")
+settleAnimation()
 assert(R.ScenarioById[R.state.scenarioId])
 -- A real, final punch through the weapon UI destroys one house. All the
 -- other homes and the ruin of this one catch visual fire after the replay.
@@ -514,13 +522,6 @@ do
             assert(row.points:GetText():match("^"..entry.points.." / "))
         end
         assert(findButton("Повторить эту карту"),"result panel hid replay")
-        click("Задания")
-        local found
-        for _,f in ipairs(Frames) do
-            if f.kind=="Text" and visible(f) and f.text and f.text:find("Основная цель",1,true) then found=f end
-        end
-        assert(found and found.text:find("Выполнено",1,true),"result task outcomes unavailable")
-        click("Закрыть")
     end
     assert(banner.title:GetText()=="Поражение" and banner.title.font>=70)
     assert(banner:GetWidth()>=RiftWatchWindow:GetWidth()*.95 and not banner.mouseEnabled)
@@ -555,9 +556,10 @@ do
         SlashCmdList.RIFTWATCH(""); SlashCmdList.RIFTWATCH("")
         assert(banner:IsShown() and cells[37].blaze:IsShown())
         click("Новая игра"); click("Высадиться")
+        settleAnimation()
         assert(R.state.phase=="deploy" and not banner:IsShown() and not report:IsShown() and not cells[10].blaze:IsShown())
-        local tasks=findButton("Задания ",true)
-        assert(tasks and tasks.caption:GetText():match("^Задания %d/2$"),"task progress not shown at deployment")
+        local tasks=assert(RiftWatchAdditionalObjectives)
+        assert(visible(tasks),"objectives should be visible at deployment")
     end
     R.state.phase="won"; R.state.ruins[37]=true
     SlashCmdList.RIFTWATCH(""); SlashCmdList.RIFTWATCH("")
@@ -626,6 +628,7 @@ do
     click("Отмена"); click("Новая игра")
     assert(finaleButton.enabled)
     click("Последний рубеж"); click("Героическая"); click("Заменить миссию")
+    settleAnimation()
     assert(R.state.scenarioId=="finale" and R.state.difficulty=="heroic")
     local flag
     for _,f in ipairs(Frames) do
@@ -633,6 +636,7 @@ do
     end
     assert(flag and flag.color[1]==1 and flag.color[2]<0.4)
     click("Новая игра"); click("Тот же код"); click("Нормальная"); click("Заменить миссию")
+    settleAnimation()
     assert(R.state.scenarioId=="finale" and R.state.difficulty=="normal")
 end
 -- A single click toggles the addon. Dragging from any point on the icon

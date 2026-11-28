@@ -199,6 +199,7 @@ local strikeVerb={melee="наносит удар по", sting="жалит цел
 local function describeBeat(frame)
     local e=frame.event
     if e.kind=="rewind" then return "Перемотка","Поле возвращается к началу хода." end
+    if e.kind=="arrival" then return "Высадка","Выберите позиции отряда на новом поле." end
     local actor=e.id and (unitNamed(frame.after,"id",e.id) or unitNamed(frame.before,"id",e.id))
     local name=actor and R.UnitName(actor) or "Цель"
     if not actor and e.kind=="strike" and e.from then
@@ -288,11 +289,11 @@ local function play(timeline,after,enemyPhase)
             replay.frame=frame
             replay.title,replay.detail=describeBeat(frame)
             local kind=frame.event.kind
-            local view=(kind=="move" or kind=="push" or kind=="train" or kind=="supportMove" or kind=="fissure" or kind=="rewind" or kind=="web") and frame.before or frame.after
+            local view=(kind=="move" or kind=="push" or kind=="train" or kind=="supportMove" or kind=="fissure" or kind=="rewind" or kind=="arrival" or kind=="web") and frame.before or frame.after
             if U.view~=view then U.view=view; refresh()
             else playbackPanel(replay) end
         end
-        if frame.event.kind=="rewind" and progress>=0.47 and U.view~=frame.after then
+        if (frame.event.kind=="rewind" or frame.event.kind=="arrival") and progress>=0.47 and U.view~=frame.after then
             U.view=frame.after; refresh()
         end
         U.progress:SetWidth(math.max(1,276*(replay.step-1+progress)/replay.total))
@@ -316,6 +317,14 @@ run = function(action, after, ...)
     local wasOnField=s.pod and s.pod.status=="field"
     local ok, why, timeline = R.Replay.Collect(R.state,action,...)
     if not ok then tell(why or "Приказ недоступен.",true); return end
+    if s.tutorialStep then
+        if action==R.ConfirmDeployment then s.tutorialStep=2
+        elseif action==R.Attack and s.tutorialStep==2 then s.tutorialStep=3
+        elseif action==R.EndTurn then s.tutorialStep=s.turn==2 and s.phase=="player" and 4 or nil end
+        if s.checkpoint and (action==R.ConfirmDeployment or action==R.EndTurn) then
+            s.checkpoint.tutorialStep=s.tutorialStep
+        end
+    end
     if previousPhase~=s.phase and (s.phase=="won" or s.phase=="lost") then
         R.RecordFinishedBattle(s)
         local thenAction=after
@@ -428,6 +437,13 @@ local function redrawResult(s, visible)
     toggle(panel.tasks,s.objectives~=nil)
 end
 
+local lesson = {
+    "Поставьте три меха на бирюзовые клетки и нажмите «Начать бой».",
+    "Красная стрелка показывает удар роя. Подведите меха и оттолкните жука от дома.",
+    "У каждого меха по одному движению и атаке. Затем передайте ход рою.",
+    "Разлом можно закрыть мехом или жуком. Блокирующий получит 1 урон. Защитите город до конца хода 4.",
+}
+
 local function redrawSide(s,u)
     local deploy, player = s.phase=="deploy",s.phase=="player"
     local ended = not (deploy or player)
@@ -451,17 +467,30 @@ local function redrawSide(s,u)
     put(U.seedTag.caption,"Код  "..s.seed)
     local difficulty=R.Difficulty(s)
     put(U.difficulty,difficulty.name,difficulty.color)
-    put(U.bonus,R.ScenarioLabel(s),muted)
+    local tasks=R.ObjectiveReport and R.ObjectiveReport(s) or {}
+    local legacy=s.ratingVersion~=R.RatingVersion
+    toggle(U.bonus,legacy and #tasks==0)
+    if legacy then put(U.bonus,R.ScenarioLabel(s),muted) end
     put(U.missionName,R.ScenarioById[s.scenarioId] and R.ScenarioById[s.scenarioId].name or "Защита поселения",paper)
     if defeated then put(U.defeat.region,s.defeatReason or U.missionName:GetText()) end
     local result=ended and not U.playing and R.Score~=nil
     redrawResult(s,result)
-    local hasTasks=not ended and not U.playing and s.objectives~=nil
-    toggle(U.tasks,hasTasks)
-    if hasTasks then
-        local count,total=R.ObjectiveTally(s)
-        put(U.tasks.caption,"Задания "..count.."/"..total)
-        styleButton(U.tasks,true,count==total and total>0)
+    toggle(U.tasks,not ended and #tasks>0)
+    for i,row in ipairs(U.taskRows) do
+        local task=tasks[i]
+        row.task=task
+        toggle(row,task~=nil)
+        if task then
+            local label=task.label..(task.position and (" · "..posName(task.position)) or "")
+            local status=task.progress or ""
+            if task.status=="complete" then status="Готово"
+            elseif task.status=="failed" then status="Провал"
+            elseif task.status=="partial" then status="Частично"
+            elseif task.hold and task.value and task.target and task.value>=task.target then status="Удержать" end
+            local color=task.status=="complete" and mint or task.status=="failed" and ember or muted
+            put(row.label,label,paper)
+            put(row.status,status,color)
+        end
     end
     local hasSupport=s.scenarioId=="reservists" or s.scenarioId=="battery"
     toggle(U.support,hasSupport)
@@ -539,7 +568,8 @@ local function redrawSide(s,u)
         hint=U.mode=="attack" and "Выберите золотую клетку для прогноза удара." or "Щёлкните по свободной клетке для движения или по силитиду для атаки."
         if U.mode=="move" and not moveEnabled then hint="Движение недоступно. Проверьте орудие или ремонт." end
     else hint="Завершите ход или выберите другой мех." end
-    put(U.hint,U.note or hint,U.bad and ember or muted)
+    local tutorial=not U.aim and s.tutorialStep and lesson[s.tutorialStep]
+    put(U.hint,U.note or tutorial or hint,U.bad and ember or tutorial and brass or muted)
 end
 
 refresh = function()
@@ -703,7 +733,7 @@ local function redrawLeaders()
     local m=U.leadersPage
     local spec=m.map and R.ScenarioById[m.map]
     local leaders=R.Leaders
-    local list=leaders and leaders.Rows(m.map,m.archived) or {}
+    local list=leaders and leaders.Rows(m.map,m.archived and true or m.version) or {}
     put(m.title,spec and spec.name or "Лучшие результаты")
     put(m.description,spec and spec.brief or
         "Лучший бой каждого игрока. Общий счёт складывается из его рекордов по всем картам.")
@@ -736,20 +766,22 @@ local function redrawLeaders()
     toggle(m.empty,#list==0)
     put(m.empty,spec and "Для этой карты пока нет результатов." or "Завершите бой, чтобы добавить первый результат.")
     local status=leaders and leaders.Status() or "unavailable"
-    put(m.status,m.archived and "Рекорды до обновления баланса." or leaderStatuses[status])
+    put(m.status,m.archived and "Рекорды до обновления баланса."
+        or m.version and "Рекорды по правилам 0.15." or leaderStatuses[status])
     toggle(m.previous,pages>1); toggle(m.following,pages>1); toggle(m.pageNumber,pages>1)
     put(m.pageNumber,("%d / %d"):format(m.page,pages),muted)
     styleButton(m.previous,m.page>1,false); styleButton(m.following,m.page<pages,false)
     styleButton(m.sync,not m.archived and (status=="group" or status=="syncing"),not m.archived and status=="syncing")
     toggle(m.archive,leaders and leaders.HasArchive())
     put(m.archive.caption,m.archived and "Текущие" or "Архив")
+    put(m.compatible.caption,m.version and "Текущие" or "Рейтинг 0.15")
 end
 
 local function openLeaders()
     if U.playing then return end
     local m=U.leadersPage
     m.fromPicker=U.scrim:IsShown() and U.picker:IsShown()
-    m.map,m.page,m.archived=nil,1,false
+    m.map,m.page,m.archived,m.version=nil,1,false,nil
     R.Iso.Release(); GameTooltip:Hide()
     U.input:ClearFocus()
     U.picker:Hide(); U.general:Hide()
@@ -830,23 +862,6 @@ local function openLog(page)
     present("Журнал миссии  ·  "..page.." / "..pages,#lines>0 and table.concat(lines,"\n\n") or "Пока нет записей.")
     if page>1 then modalButton(U.alt,"Раньше",function() openLog(page-1) end) end
     if page<pages then modalButton(U.confirm,"Позже",function() openLog(page+1) end) end
-end
-
-local objectiveStatus = {complete="Выполнено",pending="В процессе",failed="Не выполнено"}
-
-local function openObjectives()
-    local s=R.state
-    if not s or not R.ObjectiveReport then return end
-    local spec=R.ScenarioById[s.scenarioId or "defense"]
-    local lines={"Основная цель\n"..spec.objective}
-    if s.phase~="deploy" then lines[1]=lines[1].."\n"..R.ScenarioLabel(s) end
-    for _,entry in ipairs(R.ObjectiveReport(s)) do
-        local status=objectiveStatus[entry.status] or objectiveStatus.pending
-        if entry.progress and entry.progress~="" then status=status.." ("..entry.progress..")" end
-        local label=entry.label..(entry.position and (" ["..posName(entry.position).."]") or "")
-        lines[#lines+1]=label.."   "..status.."\n"..entry.detail
-    end
-    present("Задания",table.concat(lines,"\n\n"))
 end
 
 local function orderTarget(s,p)
@@ -938,7 +953,8 @@ local function openOrders()
     put(U.modalHint,note)
 end
 
-startGame = function(seed,id,difficulty)
+startGame = function(seed,id,difficulty,after)
+    local previous=R.state
     local s,reason=R.New(seed,id,difficulty)
     if not s then
         newMission(seed,id,difficulty)
@@ -947,7 +963,44 @@ startGame = function(seed,id,difficulty)
     end
     autoSelect()
     U.note=nil; U.bad=nil
-    hideDialog(); refresh(); R.Iso.ResetCamera()
+    hideDialog()
+    R.Iso.ResetCamera()
+    if s.ratingVersion==R.RatingVersion and not R.Replay.Fast() then
+        play(R.Replay.Arrival(previous,s),after)
+    else
+        if s.ratingVersion==R.RatingVersion then R.Iso.TimeFlash("Высадка") end
+        refresh()
+        if after then after() end
+    end
+end
+
+local function offerTutorial(key)
+    local s=R.state
+    s.introPending=true
+    if not U.frame:IsShown() then return end
+    present("Хотите пройти обучение?","Вместе разберём высадку, первый удар и разломы прямо в бою за Лесоречье.")
+    local function answer(wantsTutorial)
+        RiftWatchOnboardingDB[key]=true
+        s.introPending=nil
+        s.tutorialStep=wantsTutorial and 1 or nil
+        hideDialog()
+        refresh()
+    end
+    modalButton(U.dismiss,"Нет, играть",function() answer(false) end)
+    modalButton(U.confirm,"Пройти обучение",function() answer(true) end)
+end
+
+local function firstOpen(key)
+    if not key then return false end
+    if type(RiftWatchOnboardingDB)~="table" then RiftWatchOnboardingDB={} end
+    if RiftWatchOnboardingDB[key] then return false end
+    if R.state then
+        if R.state.introPending then offerTutorial(key); return true end
+        RiftWatchOnboardingDB[key]=true
+        return false
+    end
+    startGame(nil,"defense","normal",function() offerTutorial(key) end)
+    return true
 end
 
 local unlockCodes={
@@ -956,7 +1009,7 @@ local unlockCodes={
 }
 
 local function unlockFromInput(value)
-    if U.scenarioId~="random" or not unlockCodes[value:lower()] then return false end
+    if not unlockCodes[value:lower()] then return false end
     R.Leaders.UnlockFinale()
     styleButton(U.mapButtons.finale,true,false)
     put(U.pickNote,"Жульничество разрешено!",mint)
@@ -965,7 +1018,7 @@ local function unlockFromInput(value)
 end
 
 local function chooseScenario(id)
-    if U.unlockEntered and id~="random" then
+    if U.unlockEntered and id~=U.scenarioId then
         U.unlockEntered=nil
         U.input:SetText("")
         put(U.pickNote,"")
@@ -977,7 +1030,7 @@ local function chooseScenario(id)
     put(U.pickName,spec and spec.name or "Случайная карта")
     local introduction=spec and U.nextDifficulty=="normal" and spec.openingHint
     put(U.pickText,introduction or (spec and spec.summary) or "Одна из карт списка будет выбрана при высадке.")
-    put(U.pickGoal,introduction and "Удержите поселение. Для очков перекройте три выхода роя."
+    put(U.pickGoal,introduction and "Удержите поселение до конца четвёртого хода."
         or (spec and ("Задача: "..spec.objective) or "Код района позволяет повторить тот же выбор и начальную расстановку."))
     put(U.pickTurns,spec and (introduction and ("Вводная миссия  ·  "..spec.turns.." хода") or ("Ходов: "..spec.turns)) or "")
     for key,b in pairs(U.mapButtons) do
@@ -1110,7 +1163,13 @@ local function buildLeaders(scrim)
     U.leadersPage=m
     m:SetSize(868,520); m:SetPoint("CENTER",scrim,"CENTER")
     rect(m,0,0,868,520,seam); rect(m,1,1,866,518,panel,"BORDER"); rect(m,1,1,866,3,brass,"ARTWORK")
-    put(inscribe(m,20,13,220,36,24,paper),"Лидеры")
+    put(inscribe(m,20,13,105,36,24,paper),"Лидеры")
+    m.compatible=button(m,112,16,114,30,"Рейтинг 0.15",function()
+        if m.version then m.version=nil else m.version=R.LegacyRatingVersion end
+        m.archived=false
+        m.page=1
+        redrawLeaders()
+    end)
     rect(m,244,22,1,440,seam,"ARTWORK"); rect(m,20,462,828,1,seam,"ARTWORK")
     m.maps={}; m.rows={}
     local function mapButton(id,name,y)
@@ -1124,7 +1183,12 @@ local function buildLeaders(scrim)
     mapButton("all","Все карты",64)
     for i,spec in ipairs(R.Scenarios) do mapButton(spec.id,spec.name,64+i*32) end
 
-    m.title=inscribe(m,261,16,583,32,22,paper)
+    m.title=inscribe(m,261,16,390,32,22,paper)
+    button(m,657,16,191,31,"Как начисляются очки",function()
+        local version=m.archived and 1 or m.version or R.RatingVersion
+        showScrollableText("Как начисляются очки",R.ScoreGuide(version))
+        modalButton(U.dismiss,"К лидерам",function() U.general:Hide(); m:Show(); redrawLeaders() end)
+    end)
     m.description=inscribe(m,262,53,580,52,13,muted); m.description:SetJustifyV("TOP")
     put(inscribe(m,264,100,26,25,12,muted,"CENTER"),"#")
     put(inscribe(m,305,100,160,25,12,muted),"Игрок")
@@ -1158,6 +1222,7 @@ local function buildLeaders(scrim)
     m.status=inscribe(m,20,476,283,26,12,muted)
     m.archive=button(m,315,475,88,32,"Архив",function()
         m.archived=not m.archived
+        m.version=nil
         m.page=1
         redrawLeaders()
     end)
@@ -1225,7 +1290,7 @@ local function selectCrew(p,order)
 end
 
 local function makeRoster(f,i)
-    local x,y,w,h=SIDE+12,179+(i-1)*42,277,38
+    local x,y,w,h=SIDE+12,227+(i-1)*39,277,36
     local b=CreateFrame("Button",nil,f)
     b:SetSize(w,h); b:SetPoint("TOPLEFT",f,"TOPLEFT",x,-y)
     b.fill=rect(b,0,0,w,h,raised); b.flag=rect(b,0,0,3,h,seam,"BORDER")
@@ -1413,13 +1478,13 @@ local function build()
     U.pauseButtons[#U.pauseButtons+1]=initiative
     addTip(initiative,"Очерёдность ходов","Действия карты, атаки с текущими целями, выход подкреплений и манёвры роя.")
 
-    rect(f,SIDE,76,300,503,panel,"BORDER")
+    rect(f,SIDE,76,300,511,panel,"BORDER")
     local objective=CreateFrame("Frame",nil,f)
     U.objective=objective
     objective:SetPoint("TOPLEFT",f,"TOPLEFT",SIDE+13,-80)
     objective:SetSize(275,63); objective:EnableMouse(true)
     U.missionName=inscribe(objective,0,0,275,26,16,paper)
-    U.bonus=inscribe(objective,1,25,271,39,12,brass)
+    U.bonus=inscribe(objective,1,24,271,18,12,brass)
     local defeat=CreateFrame("Frame","RiftWatchDefeatBanner",f)
     U.defeat=defeat
     defeat:SetSize(W-32,89); defeat:SetPoint("TOPLEFT",f,"TOPLEFT",16,-65)
@@ -1440,19 +1505,24 @@ local function build()
             return spec.objective.."\n\n"..(intro or spec.summary)
         end
     end)
-    rect(f,SIDE+13,144,274,1,seam,"ARTWORK")
-    put(inscribe(f,SIDE+13,151,270,22,14,brass),"Отряд")
-    U.tasks=button(f,SIDE+60,150,92,26,"Задания",openObjectives)
-    U.pauseButtons[#U.pauseButtons+1]=U.tasks
-    addTip(U.tasks,"Дополнительные задания",function()
-        if not R.ObjectiveReport then return end
-        local lines={}
-        for _,entry in ipairs(R.ObjectiveReport(R.state)) do
-            lines[#lines+1]=entry.label.." ("..entry.progress..")"
-        end
-        return #lines>0 and table.concat(lines,"\n") or "В этом сохранении есть только основная цель."
-    end)
-    U.support=button(f,SIDE+157,150,131,26,"Поддержка",function() mode(U.mode=="support" and "move" or "support") end)
+    local tasks=CreateFrame("Frame","RiftWatchAdditionalObjectives",f)
+    tasks:SetPoint("TOPLEFT",f,"TOPLEFT",SIDE+13,-107)
+    tasks:SetSize(275,94)
+    U.tasks,U.taskRows=tasks,{}
+    put(inscribe(tasks,0,0,275,19,13,brass),"Дополнительные задания")
+    for i=1,3 do
+        local row=CreateFrame("Frame",nil,tasks)
+        row:SetPoint("TOPLEFT",tasks,"TOPLEFT",0,-(19+(i-1)*25))
+        row:SetSize(275,25)
+        row:EnableMouse(true)
+        row.label=inscribe(row,0,0,215,25,12,paper)
+        row.status=inscribe(row,218,0,54,25,11,muted,"RIGHT")
+        addTip(row,"Задание",function() return row.task and row.task.detail end)
+        U.taskRows[i]=row
+    end
+    rect(f,SIDE+13,201,274,1,seam,"ARTWORK")
+    put(inscribe(f,SIDE+13,201,135,22,14,brass),"Отряд")
+    U.support=button(f,SIDE+157,202,131,24,"Поддержка",function() mode(U.mode=="support" and "move" or "support") end)
     U.support:SetMotionScriptsWhileDisabled(true)
     addTip(U.support,"Поддержка",function()
         return R.state.scenarioId=="battery" and "Батарея движется на одну клетку и стреляет по прямой навесом через преграды. Оба снаряда наносят по 2 урона."
@@ -1460,12 +1530,12 @@ local function build()
     end)
     U.rows={}
     for i=1,3 do U.rows[i]=makeRoster(f,i) end
-    U.weaponHead=inscribe(f,SIDE+13,311,274,22,16,paper)
-    U.weapon=inscribe(f,SIDE+13,337,272,47,13,muted); U.weapon:SetJustifyV("TOP")
-    U.move=button(f,SIDE+12,392,134,30,"Движение",function()
+    U.weaponHead=inscribe(f,SIDE+13,344,274,21,15,paper)
+    U.weapon=inscribe(f,SIDE+13,366,272,43,13,muted); U.weapon:SetJustifyV("TOP")
+    U.move=button(f,SIDE+12,411,134,29,"Движение",function()
         if U.mode=="support" and U.supportFrom then selectCrew(U.supportFrom,"move") else mode("move") end
     end)
-    U.fire=button(f,SIDE+154,392,134,30,"Орудие",function()
+    U.fire=button(f,SIDE+154,411,134,29,"Орудие",function()
         if U.mode=="support" and U.supportFrom then selectCrew(U.supportFrom,"attack") else mode("attack") end
     end)
     U.fire:SetMotionScriptsWhileDisabled(true)
@@ -1477,7 +1547,7 @@ local function build()
         local mech=selected()
         return mech and weapons[mech.kind] or "Выберите мех в отряде, чтобы посмотреть параметры его орудия."
     end)
-    U.undo=button(f,SIDE+12,429,134,30,"Отменить шаг",function()
+    U.undo=button(f,SIDE+12,445,134,29,"Отменить шаг",function()
         if U.mode=="support" and U.supportFrom then
             local history=R.state.undoMoves
             local last=history and history[#history]
@@ -1489,12 +1559,12 @@ local function build()
         local u=selected()
         if u then run(R.UndoMove,function() U.mode="move" end,u.id) end
     end)
-    U.repair=button(f,SIDE+154,429,134,30,"Ремонт +1",function()
+    U.repair=button(f,SIDE+154,445,134,29,"Ремонт +1",function()
         local u=selected()
         if u then run(R.Repair,autoSelect,u.id) end
     end)
-    U.hint=inscribe(f,SIDE+13,466,272,45,12,muted); U.hint:SetJustifyV("TOP")
-    U.action=button(f,SIDE+12,516,276,33,"Завершить ход",endTurn)
+    U.hint=inscribe(f,SIDE+13,479,272,43,12,muted); U.hint:SetJustifyV("TOP")
+    U.action=button(f,SIDE+12,525,276,33,"Завершить ход",endTurn)
     U.progress=rect(U.action,0,30,1,3,brass,"OVERLAY")
     U.progress:Hide()
     addTip(U.action,"Приказ",function()
@@ -1503,7 +1573,7 @@ local function build()
         if R.state.phase=="deploy" then return "Утвердите позиции всех трёх машин для начала первого хода." end
         return activeGame(R.state) and "Передать ход рою." or "Сгенерировать следующий район."
     end)
-    U.reset=button(f,SIDE+12,555,276,24,"Вернуть начало хода",resetTurn)
+    U.reset=button(f,SIDE+12,561,276,24,"Вернуть начало хода",resetTurn)
     U.orderButtons={U.move,U.fire,U.undo,U.repair,U.reset}
     rect(f,16,602,W-32,1,seam,"ARTWORK")
     U.feed=inscribe(f,20,607,W-150,20,12,muted)
@@ -1532,8 +1602,13 @@ SlashCmdList.RIFTWATCH=function(msg)
     if not U.frame then build() end
     if msg=="" and U.frame:IsShown() then U.frame:Hide(); return end
     if U.playing then return end
+    local key=R.CharacterKey()
+    if R.SelectCharacterBattle(key) then
+        if R.state then autoSelect() else U.id=nil; clearAim() end
+    end
     local numeric=msg:match("^(%d+)$") or msg:match("^new%s+(%d+)$")
     U.frame:Show()
+    if msg=="" and firstOpen(key) then return end
     if not R.state then
         local n=tonumber(numeric)
         if n and n>=1 and n<=2147483646 then startGame(n,"defense"); return end

@@ -140,13 +140,39 @@ function R.CheckResult(s)
 end
 
 local dbVersion = 6
+function R.CharacterKey()
+    local name, realm
+    if UnitFullName then name, realm = UnitFullName("player") end
+    if not name and UnitName then name, realm = UnitName("player") end
+    if type(name)~="string" or name=="" or name==UNKNOWNOBJECT then return end
+    if not realm or realm=="" then
+        realm = GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName and GetRealmName() or ""
+    end
+    return (name.."-"..realm:gsub("%s+","")):lower()
+end
+
+function R.SelectCharacterBattle(key)
+    local db=RiftWatchDB
+    if not key or type(db)~="table" or db.owner==key then return false end
+    if not db.owner then db.owner=key; return false end
+    db.characters=db.characters or {}
+    db.characters[db.owner]=R.state
+    db.owner, db.mission=key, db.characters[key]
+    db.characters[key]=nil
+    R.state=db.mission
+    return true
+end
+
 local function bind(s)
     s.difficulty = R.Difficulty(s).id
     R.state = s
-    RiftWatchDB = {version = dbVersion, mission = s}
+    local db=type(RiftWatchDB)=="table" and RiftWatchDB or {}
+    db.version, db.mission = dbVersion, s
+    db.owner=db.owner or R.CharacterKey()
+    RiftWatchDB=db
 end
 
-function R.New(seed, scenarioId, difficulty, balanceVersion)
+function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion)
     if seed == nil then
         seed = (time and time() or 1) + math.random(1, 999999)
     end
@@ -174,6 +200,7 @@ function R.New(seed, scenarioId, difficulty, balanceVersion)
         return false, "Ратуша откроется после побед на остальных картах."
     end
     local s = R.GenerateMission(seed, scenarioId, difficulty, balanceVersion)
+    s.ratingVersion=ratingVersion or (s.balanceVersion==1 and 1 or R.RatingVersion)
     s.units, s.spawns, s.queued, s.log = {}, {}, {}, {}
     s.ruins = {}
     s.mountains, s.fire, s.smoke, s.ice = {}, {}, {}, s.ice or {}
@@ -310,11 +337,14 @@ loader:SetScript("OnEvent", function(self, _, addon)
                 if db.version < 6 then migrateScore(s) end
                 recoverRuins(s)
                 bind(s)
-                if R.RecordFinishedBattle then R.RecordFinishedBattle(s) end
             else
                 RiftWatchDB = nil
             end
+        elseif not db.characters then
+            RiftWatchDB=nil
         end
     end
+    R.SelectCharacterBattle(R.CharacterKey())
+    if R.state and R.RecordFinishedBattle then R.RecordFinishedBattle(R.state) end
     self:UnregisterEvent("ADDON_LOADED")
 end)
