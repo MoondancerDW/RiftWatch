@@ -22,7 +22,7 @@ python pack_medals.py --output build --preview medal-options.png
 
 `pack_board_overlays.py` собирает `BoardOverlays.tga` с контурами техники, штриховкой и границей затопления. Силуэты берутся из готовых атласов `Units.tga` и `Fieldwork.tga`.
 
-`pack_medals.py` собирает семь рангов от D до SSS в `Medals.tga`. Ранг SSS использует процедурный рисунок каменной пластины. Параметр `--preview` сохраняет три художественных варианта ранга A для сравнения.
+`pack_medals.py` собирает семь рангов от D до SSS в `Medals.tga`. Параметр `--preview` сохраняет три художественных варианта ранга A для сравнения.
 
 ### Состав
 
