@@ -241,6 +241,12 @@ local function describeBeat(frame)
         return "Выхлоп ракеты","Струи пламени накрывают соседние клетки."
     elseif e.kind=="liftoff" then
         return "Взлёт","Сигнальная ракета поднялась над "..cell.."."
+    elseif e.kind=="damCrack" then
+        return "Плотина треснула","Обе секции держатся на одной единице прочности."
+    elseif e.kind=="damCollapse" then
+        return "Прорыв плотины","Каменная заслонка рушится."
+    elseif e.kind=="damFlood" then
+        return "Затопление","Вода идёт по руслу."
     elseif e.kind=="collision" then
         return "Столкновение",name.." с "..posName(e.from).." врезается в преграду на "..cell.."."
     end

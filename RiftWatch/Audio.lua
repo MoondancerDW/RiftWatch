@@ -42,7 +42,7 @@ local launch = {melee = timing.melee, sting = timing.melee,
 
 local startingCue = {emerge="emerge", ignition="rocket_engine", exhaust="rocket_exhaust",
     liftoff="rocket_liftoff", rewind="rewind", train="rail_step", repair="repair",
-    crystalTaken="crystal_collect"}
+    crystalTaken="crystal_collect", damCrack="masonry"}
 local impactStyles = {water="water_rush", fireTick="fire_tick", blockedExit="breach_block",
     rune="rune_blast", acid="acid_burst", airstrike="aerial_blast", railStop="rail_stop"}
 
@@ -130,6 +130,9 @@ function Audio.Update(frame, previous, progress)
         elseif cue=="artillery" then cue="mortar"
         elseif cue=="melee" and unit and unit.team=="enemy" then cue="claw" end
         play(cue)
+    elseif kind=="damCollapse" then
+        if crossed(previous,progress,0) then play("masonry") end
+        if crossed(previous,progress,.44) then play("water_rush") end
     elseif kind=="impact" and crossed(previous,progress,0) then
         play(soundForImpact(frame))
     elseif kind=="collision" and crossed(previous,progress,timing.collision) then

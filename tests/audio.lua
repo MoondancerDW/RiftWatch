@@ -132,6 +132,14 @@ for style,cue in pairs({water="water_rush",fireTick="fire_tick",blockedExit="bre
     rune="rune_blast",acid="acid_burst",airstrike="aerial_blast",railStop="rail_stop"}) do
     at(frame("impact",style),0,cue)
 end
+at(frame("damCrack"),0,"masonry")
+local dam=frame("damCollapse")
+count=#played
+Audio.Update(dam,-1,.30)
+assert(table.concat(played,",",count+1)=="masonry")
+Audio.Update(dam,.30,.50)
+Audio.Update(dam,.50,1)
+assert(table.concat(played,",",count+1)=="masonry,water_rush")
 local function impactFrame(terrain)
     local f=frame("impact")
     f.event.pos=2

@@ -205,6 +205,7 @@ local function flood(s,p)
     if s.pod and s.pod.status=="field" and s.pod.pos==p then s.pod.status="destroyed" end
     local unit=R.UnitAt(s,p)
     if unit then R.Land(s,unit) end
+    return true
 end
 
 function R.ScenarioHit(s,p,amount)
@@ -218,21 +219,24 @@ function R.ScenarioHit(s,p,amount)
         if z.damHP>0 then
             z.props[z.damLeft].hp,z.props[z.damRight].hp=z.damHP,z.damHP
             R.Log(s,"Трещина прошла через обе секции плотины. Осталась 1 прочность.")
+            if R.Record then R.Record(s,{kind="damCrack",pos=p}) end
         else
             z.props[z.damLeft],z.props[z.damRight]=nil,nil
             local channel=z.groups[3]
             if R.ObjectiveAreaClear(s,channel) then R.ObjectiveRecord(s,"sluice") end
+            if R.Record then R.Record(s,{kind="damCollapse",pos=p,left=z.damLeft,right=z.damRight}) end
             for i=1,#channel,2 do
+                local flooded={}
                 for j=i,math.min(i+1,#channel) do
                     local q=channel[j]
                     z.sites[q]=nil
-                    flood(s,q)
+                    if flood(s,q) then flooded[#flooded+1]=q end
                 end
-                if R.Record then R.Record(s,{kind="impact",style="water",pos=channel[i]}) end
+                if #flooded>0 and R.Record then R.Record(s,{kind="damFlood",pos=flooded[1],targets=flooded}) end
             end
             R.Log(s,"Водовод открыт. Плотина рухнула, вода затопила русло.")
         end
-        return true
+        return true,true
     end
     if prop.kind=="engine" or prop.kind=="wagon" then
         if z.stopped then

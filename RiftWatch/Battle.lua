@@ -204,7 +204,10 @@ function R.UndoMove(s, id)
 end
 
 local function hitStructure(s, pos, amount)
-    if R.ScenarioHit and R.ScenarioHit(s, pos, amount) then return true end
+    if R.ScenarioHit then
+        local handled,customReplay=R.ScenarioHit(s,pos,amount)
+        if handled then return true,customReplay end
+    end
     if s.terrain[pos] == "mountain" then
         local hp = (s.mountains[pos] or 2) - 1
         if hp == 0 then
@@ -248,7 +251,8 @@ local function hitTerrain(s, pos, amount)
         s.pod.status = "destroyed"
         report(s, coord(pos) .. " - попадание разбило кристалл.")
     end
-    if hitStructure(s, pos, amount) then return end
+    local handled,customReplay=hitStructure(s,pos,amount)
+    if handled then return customReplay end
     if s.terrain[pos] == "forest" then
         s.terrain[pos], s.fire[pos], s.smoke[pos] = "ground", true, nil
         report(s, coord(pos) .. " — загорелся лес.")
@@ -318,9 +322,9 @@ function R.Hit(s, pos, amount, pushDir, sharedImpact, impactStyle)
             pushUnit(s, u, pushDir)
         end
     end
-    hitTerrain(s, pos, amount)
+    local customReplay=hitTerrain(s,pos,amount)
     if u and u.pos == pos then R.Land(s, u) end
-    if R.Record and not sharedImpact and not s.previewLines and not (pushDir and u) then
+    if R.Record and not customReplay and not sharedImpact and not s.previewLines and not (pushDir and u) then
         R.Record(s, {kind="impact", id=u and u.id, pos=pos, style=impactStyle})
     end
     if pushDir and not u then R.ScenarioPushSupport(s,pos,pushDir) end

@@ -257,6 +257,70 @@ local function crewField(kind,p)
 end
 
 do
+    local field=R.New(6,"sluice","normal")
+    local fastField=R.New(6,"sluice","normal")
+    local z=field.scenario
+    local left,right=z.damLeft,z.damRight
+    local function hitDam(state,pos)
+        R.Hit(state,pos,1)
+        return true
+    end
+    local cracked=collect(field,hitDam,left)
+    assert(#cracked==1 and cracked[1].event.kind=="damCrack")
+    local crack=cracked[1]
+    assert(crack.before.scenario.damHP==2 and crack.after.scenario.damHP==1)
+    for _,p in ipairs({left,right}) do R.Iso.Draw(crack.after,p,nil) end
+    R.Iso.Animate(crack,.3)
+    assert(R.Iso.cells[left].objective.riftSlot==82 and R.Iso.cells[right].objective.riftSlot==83)
+    R.Iso.ClearAnimation()
+
+    local events=collect(field,hitDam,right)
+    local collapse=events[1]
+    assert(collapse.event.kind=="damCollapse" and collapse.event.left==left and collapse.event.right==right)
+    assert(collapse.before.scenario.damHP==1 and collapse.after.scenario.damHP==0)
+    assert(not collapse.after.scenario.props[left] and not collapse.after.scenario.props[right])
+    for _,p in ipairs({left,right}) do R.Iso.Draw(collapse.after,p,nil) end
+    R.Iso.Animate(collapse,.4)
+    for _,p in ipairs({left,right}) do assert(not R.Iso.cells[p].objective:IsShown()) end
+    local replicas={}
+    for _,region in ipairs(Frames) do
+        if region:IsShown() and (region.riftSlot==82 or region.riftSlot==83) then replicas[region.riftSlot]=region end
+    end
+    assert(replicas[82] and replicas[83], "both damaged halves must collapse together")
+    R.Iso.ClearAnimation()
+    assert(not replicas[82]:IsShown() and not replicas[83]:IsShown())
+
+    local nextBeat=2
+    for i=1,#z.groups[3],2 do
+        local expected={}
+        for j=i,math.min(i+1,#z.groups[3]) do
+            local p=z.groups[3][j]
+            local original=collapse.after.terrain[p]
+            if original~="water" and original~="building" then expected[#expected+1]=p end
+            assert(collapse.before.terrain[p]==original,"the dam must fall before water enters the channel")
+        end
+        if #expected>0 then
+            local flood=events[nextBeat]
+            assert(flood and flood.event.kind=="damFlood")
+            assert(table.concat(flood.event.targets,",")==table.concat(expected,","))
+            for _,p in ipairs(expected) do
+                assert(flood.before.terrain[p]~="water" and flood.after.terrain[p]=="water")
+            end
+            R.Iso.Animate(flood,0.5)
+            R.Iso.ClearAnimation()
+            nextBeat=nextBeat+1
+        end
+    end
+    assert(nextBeat==#events+1,"no generic hit should replay after the last wave")
+    replay.SetFast(true)
+    local ok,_,instant=replay.Collect(fastField,hitDam,left)
+    assert(ok and not instant)
+    ok,_,instant=replay.Collect(fastField,hitDam,right)
+    assert(ok and not instant and sameState(field,fastField))
+    replay.SetFast(false)
+end
+
+do
     local field=crewField("guard",18)
     field.turn=2
     assert(not R.ScenarioSupportReady(field,18))
@@ -310,4 +374,4 @@ do
     R.Push(field,20,1)
     assert(not field.scenario.props[12] and not field.scenario.props[20])
 end
-print("Replay passed: actions, stationary and moving actors, webs, fissures, train travel, mobile support, clock order and instant mode.")
+print("Replay passed: actions, actors, webs, fissures, trains, floods, mobile support, clock order and instant mode.")

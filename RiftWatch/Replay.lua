@@ -59,7 +59,8 @@ end
 
 local impactDurations = {push = 0.23, impact = 0.20, collision = 0.28, emerge = 0.83,
     intent = 0.36, web = 0.52, fissure = 0.60, train = 0.36,
-    ignition = 0.75, exhaust = 0.42, liftoff = 0.72, rewind = 0.94, arrival = 0.94, repair = 0.32}
+    ignition = 0.75, exhaust = 0.42, liftoff = 0.72, rewind = 0.94, arrival = 0.94, repair = 0.32,
+    damCrack = 0.36, damCollapse = 0.78, damFlood = 0.22}
 local strikeDurations = {melee = 0.34, sting = 0.34, cannon = 0.40, spit = 0.43, artillery = 0.60}
 
 function Replay.Duration(frame)

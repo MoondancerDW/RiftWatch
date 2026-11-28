@@ -663,6 +663,9 @@ local function beginFrame(frame)
         conceal(I.cells[e.pos].objective)
     elseif e.kind=="liftoff" then
         stage.model=100
+    elseif e.kind=="damCollapse" then
+        stage.model=impactModel(old,e.left)
+        stage.trailerSlot=impactModel(old,e.right)
     elseif e.kind=="train" then
         stage.model=impactModel(old,e.from)
         if e.trailerFrom then stage.trailerSlot=impactModel(old,e.trailerFrom) end
@@ -1134,6 +1137,50 @@ local function train(e,t)
     particle(5,x,y-31-8*t,12+12*t,0.43*math.sin(pi*t))
 end
 
+local waterSpray={0.65,0.90,1}
+local waterFoam={0.82,0.96,1}
+
+local function damCrack(e,t)
+    local x,y=I.Center(e.pos)
+    particle(3,x,y-12,28+15*t,0.65*(1-t),whiteHot)
+    debris(x,y-10,t,22)
+end
+
+local function foam(pos,t,distance)
+    local x,y=I.Center(pos)
+    local strength=math.sin(pi*t)
+    for i=1,9 do
+        local across=(i-5)*5.5
+        local spray=6+5*(i%3)
+        local px=x+across-distance*t
+        local py=y+across*0.5+distance*t*0.5-spray*strength
+        fleck(px,py,5+i%3,2.3,waterFoam,strength*(0.56+0.10*(i%4)))
+        fleck(px+1,py+6,3,2,waterSpray,strength*0.57)
+    end
+    particle(5,x-distance*t,y+3+distance*t*0.5,23+22*t,0.60*strength,waterSpray)
+end
+
+local function damCollapse(e,t)
+    local fall=smooth(clamp((t-0.10)/0.64))
+    local fade=1-smooth(clamp((t-0.34)/0.42))
+    local squash=CELL_SCALE*(1-0.86*fall)
+    local shake=1.3*math.sin(t*pi*15)*(1-fall)
+    local lx,ly=I.Center(e.left)
+    local rx,ry=I.Center(e.right)
+    stage.actorLevel=stage.level+15+2*ly/HALF_H
+    stage.actorLayer:SetFrameLevel(stage.actorLevel)
+    stage.trailerLayer:SetFrameLevel(stage.level+15+2*ry/HALF_H)
+    overlay(stage.actor,stage.actorLayer,stage.model,lx+shake,ly,CELL_SCALE,squash,fade)
+    overlay(stage.trailer,stage.trailerLayer,stage.trailerSlot,rx-shake,ry,CELL_SCALE,squash,fade)
+    local scatter=clamp(t/0.8)
+    debris((lx+rx)/2,(ly+ry)/2-8,scatter,34)
+    local splash=clamp((t-0.30)/0.70)
+    if splash>0 then
+        foam(e.left,splash,10)
+        foam(e.right,splash,10)
+    end
+end
+
 function I.Animate(frame,progress)
     if not stage or not frame or not frame.event then return end
     if stage.frame~=frame then beginFrame(frame) end
@@ -1149,6 +1196,10 @@ function I.Animate(frame,progress)
     elseif e.kind=="intent" then intention(e,t)
     elseif e.kind=="web" then web(e,t)
     elseif e.kind=="fissure" then fissure(e,t)
+    elseif e.kind=="damCrack" then damCrack(e,t)
+    elseif e.kind=="damCollapse" then damCollapse(e,t)
+    elseif e.kind=="damFlood" then
+        for _,pos in ipairs(e.targets) do foam(pos,t,25) end
     elseif e.kind=="train" then train(e,t) end
     for i=stage.used+1,stage.previous do stage.particles[i]:Hide() end
     stage.previous=stage.used

@@ -1,8 +1,8 @@
-# Дозор Разлома 0.16.2
+# Дозор Разлома 0.16.3
 
 ## Установка
 
-Распакуйте `RiftWatch-0.16.2.zip` в `Interface/AddOns` клиента WoW Forever. Из исходников можно скопировать туда папку `RiftWatch`. В обоих случаях получится `Interface/AddOns/RiftWatch/RiftWatch.toc`. В игре откройте аддон командой `/rift`. [Скачать аддон](https://github.com/MoondancerDW/RiftWatch/releases/download/v0.16.2/RiftWatch-0.16.2.zip)
+Распакуйте `RiftWatch-0.16.3.zip` в `Interface/AddOns` клиента WoW Forever. Из исходников можно скопировать туда папку `RiftWatch`. В обоих случаях получится `Interface/AddOns/RiftWatch/RiftWatch.toc`. В игре откройте аддон командой `/rift`. [Скачать аддон](https://github.com/MoondancerDW/RiftWatch/releases/download/v0.16.3/RiftWatch-0.16.3.zip)
 
 Для игры вне WoW используйте `Play-offline.cmd` из исходников и Python 3.11 или 3.12 с Tk. При первом запуске могут скачаться зависимости. Исходники графики лежат в `art-source/`. [Портативный офлайн-симулятор версии 0.15](https://github.com/MoondancerDW/RiftWatch/releases/download/v0.15.0-audio.1/RiftWatch-Offline-Windows-x64.zip)
 

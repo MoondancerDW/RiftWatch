@@ -215,14 +215,36 @@ def dam_sections(gate,damaged):
     art=ImageOps.contain(gate,(120,88),Image.Resampling.LANCZOS)
     if damaged:
         # Fractures cross both courses of the stone gate.
+        silhouette=art.getchannel("A")
         d=ImageDraw.Draw(art)
         for path in [[(34,29),(39,34),(37,38),(44,43),(42,47),(48,53)],
                      [(76,43),(72,48),(76,52),(71,55),(75,62)]]:
             d.line([(x+1,y) for x,y in path],fill="#afb6c3",width=2)
             d.line(path,fill="#292b37",width=2)
         d.line([(50,60),(58,62),(60,67)],fill="#3a3030")
-    stage=Image.new("RGBA",(176,152))
-    stage.alpha_composite(art,((176-art.width)//2,119-art.height))
+        art.putalpha(silhouette)
+    # In this two-tile canvas the water centers are (64,90) and (112,114).
+    # Scale along the water perspective so both towers stay inside the channel.
+    width,height=0.68,0.70
+    x,y=48,73
+    shear=(width-height)/2
+    stage=art.transform((176,152),Image.Transform.AFFINE,
+        (1/width,0,-x/width,-shear/(width*height),1/height,(shear*x/width-y)/height),
+        Image.Resampling.BICUBIC)
+    pixels=stage.load()
+    for x in range(47,128):
+        waterline=round(x/2+66+sin(x/4))
+        for y in range(waterline,136):
+            r,g,b,a=pixels[x,y]
+            if a:
+                depth=y-waterline
+                blend=min(.83,.37+depth*.13)
+                shade=(46,104,130) if depth else (95,156,172)
+                pixels[x,y]=tuple(round(value+(water-value)*blend)
+                    for value,water in zip((r,g,b),shade))+(round(a*max(.30,1-depth*.12)),)
+    foam=ImageDraw.Draw(stage)
+    foam.line([(53,95),(57,97),(62,99),(65,99)],fill=(99,165,182,176))
+    foam.line([(109,124),(114,126),(118,128),(123,128)],fill=(99,165,182,176))
     # The second isometric tile is offset by (+48,+24) relative to the first.
     # The two masks form a single image with no shared or missing pixels.
     left=stage.crop((0,0,128,128))
