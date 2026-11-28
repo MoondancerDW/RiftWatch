@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: RiftWatch - Дозор Разлома
+## Notes: Тактическая оборона поселения. Открыть командой /rift.
+## Version: 0.15.0
+## SavedVariables: RiftWatchDB, RiftWatchSoundEnabled, RiftWatchMinimapAngle, RiftWatchFastForward
+## SavedVariablesPerCharacter: RiftWatchLeaderDB
+## IconTexture: Interface\Icons\INV_Gizmo_02
+Core.lua
+Scenarios.lua
+Boss.lua
+Objectives.lua
+Score.lua
+Leaders.lua
+Mission.lua
+Battle.lua
+Encounter.lua
+Replay.lua
+Audio.lua
+IsoBoard.lua
+UI.lua
+Minimap.lua
