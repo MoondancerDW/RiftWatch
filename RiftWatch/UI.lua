@@ -317,14 +317,6 @@ run = function(action, after, ...)
     local wasOnField=s.pod and s.pod.status=="field"
     local ok, why, timeline = R.Replay.Collect(R.state,action,...)
     if not ok then tell(why or "Приказ недоступен.",true); return end
-    if s.tutorialStep then
-        if action==R.ConfirmDeployment then s.tutorialStep=2
-        elseif action==R.Attack and s.tutorialStep==2 then s.tutorialStep=3
-        elseif action==R.EndTurn then s.tutorialStep=s.turn==2 and s.phase=="player" and 4 or nil end
-        if s.checkpoint and (action==R.ConfirmDeployment or action==R.EndTurn) then
-            s.checkpoint.tutorialStep=s.tutorialStep
-        end
-    end
     if previousPhase~=s.phase and (s.phase=="won" or s.phase=="lost") then
         R.RecordFinishedBattle(s)
         local thenAction=after
@@ -436,13 +428,6 @@ local function redrawResult(s, visible)
     put(panel.history,score.approximate and "Очки до обновления неполные." or "",brass)
     toggle(panel.tasks,s.objectives~=nil)
 end
-
-local lesson = {
-    "Поставьте три меха на бирюзовые клетки и нажмите «Начать бой».",
-    "Красная стрелка показывает удар роя. Подведите меха и оттолкните жука от дома.",
-    "У каждого меха по одному движению и атаке. Затем передайте ход рою.",
-    "Разлом можно закрыть мехом или жуком. Блокирующий получит 1 урон. Защитите город до конца хода 4.",
-}
 
 local function redrawSide(s,u)
     local deploy, player = s.phase=="deploy",s.phase=="player"
@@ -568,8 +553,7 @@ local function redrawSide(s,u)
         hint=U.mode=="attack" and "Выберите золотую клетку для прогноза удара." or "Щёлкните по свободной клетке для движения или по силитиду для атаки."
         if U.mode=="move" and not moveEnabled then hint="Движение недоступно. Проверьте орудие или ремонт." end
     else hint="Завершите ход или выберите другой мех." end
-    local tutorial=not U.aim and s.tutorialStep and lesson[s.tutorialStep]
-    put(U.hint,U.note or tutorial or hint,U.bad and ember or tutorial and brass or muted)
+    put(U.hint,U.note or hint,U.bad and ember or muted)
 end
 
 refresh = function()
@@ -953,7 +937,7 @@ local function openOrders()
     put(U.modalHint,note)
 end
 
-startGame = function(seed,id,difficulty,after)
+startGame = function(seed,id,difficulty)
     local previous=R.state
     local s,reason=R.New(seed,id,difficulty)
     if not s then
@@ -966,41 +950,31 @@ startGame = function(seed,id,difficulty,after)
     hideDialog()
     R.Iso.ResetCamera()
     if s.ratingVersion==R.RatingVersion and not R.Replay.Fast() then
-        play(R.Replay.Arrival(previous,s),after)
+        play(R.Replay.Arrival(previous,s))
     else
         if s.ratingVersion==R.RatingVersion then R.Iso.TimeFlash("Высадка") end
         refresh()
-        if after then after() end
     end
+    return true
 end
 
-local function offerTutorial(key)
-    local s=R.state
-    s.introPending=true
-    if not U.frame:IsShown() then return end
-    present("Хотите пройти обучение?","Вместе разберём высадку, первый удар и разломы прямо в бою за Лесоречье.")
-    local function answer(wantsTutorial)
-        RiftWatchOnboardingDB[key]=true
-        s.introPending=nil
-        s.tutorialStep=wantsTutorial and 1 or nil
-        hideDialog()
-        refresh()
+local function clearOldTutorial(s)
+    if not s then return end
+    s.introPending,s.tutorialStep=nil,nil
+    if s.checkpoint then
+        s.checkpoint.introPending,s.checkpoint.tutorialStep=nil,nil
     end
-    modalButton(U.dismiss,"Нет, играть",function() answer(false) end)
-    modalButton(U.confirm,"Пройти обучение",function() answer(true) end)
 end
 
 local function firstOpen(key)
     if not key then return false end
     if type(RiftWatchOnboardingDB)~="table" then RiftWatchOnboardingDB={} end
     if RiftWatchOnboardingDB[key] then return false end
-    if R.state then
-        if R.state.introPending then offerTutorial(key); return true end
+    local needsBattle=not R.state
+    if not needsBattle or startGame(nil,"defense","normal") then
         RiftWatchOnboardingDB[key]=true
-        return false
     end
-    startGame(nil,"defense","normal",function() offerTutorial(key) end)
-    return true
+    return needsBattle
 end
 
 local unlockCodes={
@@ -1606,6 +1580,7 @@ SlashCmdList.RIFTWATCH=function(msg)
     if R.SelectCharacterBattle(key) then
         if R.state then autoSelect() else U.id=nil; clearAim() end
     end
+    clearOldTutorial(R.state)
     local numeric=msg:match("^(%d+)$") or msg:match("^new%s+(%d+)$")
     U.frame:Show()
     if msg=="" and firstOpen(key) then return end

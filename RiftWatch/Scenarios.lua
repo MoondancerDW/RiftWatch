@@ -114,7 +114,7 @@ function R.ScenarioLayout(id,seed)
 end
 
 local propNames={convoy="Рудная вагонетка",engine="Рудный паровоз",wagon="Гружёный вагон",beacon="Сигнальная ракета",guard="Резервный танк",
-    gun="Опытная мортира",dam="Чугунная заслонка",hall="Ратуша"}
+    gun="Опытная мортира",dam="Каменная заслонка",hall="Ратуша"}
 local propIcons={convoy="convoy",beacon="beacon",guard="turret",gun="turret",dam="dam",hall="hall"}
 
 local function object(z,pos,kind,hp)

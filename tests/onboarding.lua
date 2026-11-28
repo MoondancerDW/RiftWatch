@@ -12,14 +12,22 @@ local R=RiftWatch
 local function visible(f)
     return f.shown and (not f.parent or visible(f.parent))
 end
-local function click(text,optional)
+local function click(text)
     local candidate
     for _,f in ipairs(Frames) do
         if f.caption and f.caption:GetText()==text and f.enabled and visible(f)
             and (not candidate or f:GetFrameLevel()>candidate:GetFrameLevel()) then candidate=f end
     end
-    if candidate then candidate:Click(); return true end
-    assert(optional,text)
+    assert(candidate,text)
+    candidate:Click()
+end
+local function checkNoLesson()
+    for _,f in ipairs(Frames) do
+        if visible(f) and type(f.text)=="string" then
+            assert(not f.text:find("обучени",1,true),f.text)
+            assert(not f.text:find("Подведите меха и оттолкните",1,true),f.text)
+        end
+    end
 end
 local function deployment()
     assert(R.state.phase=="deploy" and R.state.scenarioId=="defense" and R.state.difficulty=="normal")
@@ -38,46 +46,59 @@ end
 
 SlashCmdList.RIFTWATCH("")
 local first=deployment()
-assert(R.Iso.ordersLocked and not click("Нет, играть",true))
+assert(R.Iso.ordersLocked)
 settle()
-assert(click("Нет, играть"))
-assert(deployment()==first and not first.tutorialStep and RiftWatchOnboardingDB[R.CharacterKey()])
+checkNoLesson()
+assert(deployment()==first and RiftWatchOnboardingDB[R.CharacterKey()])
 SlashCmdList.RIFTWATCH("")
 SlashCmdList.RIFTWATCH("")
-assert(R.state==first and not click("Пройти обучение",true))
+assert(R.state==first)
+checkNoLesson()
 
 SlashCmdList.RIFTWATCH("")
 realm="Второй мир"
 R.Replay.SetFast(true)
 SlashCmdList.RIFTWATCH("")
 local second=deployment()
-assert(second~=first and click("Пройти обучение") and second.tutorialStep==1)
+assert(second~=first and RiftWatchOnboardingDB[R.CharacterKey()])
+checkNoLesson()
 local positions={}
 for p=1,64 do if second.deploy[p] then positions[#positions+1]=p end end
 for i=1,3 do tile(positions[i]) end
-assert(click("Начать бой") and second.phase=="player" and second.tutorialStep==2)
-assert(click("Вернуть начало хода") and click("Перемотать") and second.tutorialStep==2)
-second.gridDefense=100
-assert(click("Завершить ход"))
-assert(click("Завершить ход") and second.phase=="player" and second.turn==2 and second.tutorialStep==4)
-assert(click("Завершить ход"))
-assert(click("Завершить ход") and second.turn==3 and not second.tutorialStep)
+click("Начать бой")
+assert(second.phase=="player" and second.checkpoint)
+second.tutorialStep,second.checkpoint.tutorialStep=2,1
 
 SlashCmdList.RIFTWATCH("")
 realm="Первый мир"
 SlashCmdList.RIFTWATCH("")
-assert(R.state==first and not click("Пройти обучение",true))
+assert(R.state==first)
 SlashCmdList.RIFTWATCH("")
 realm="Второй мир"
 SlashCmdList.RIFTWATCH("")
-assert(R.state==second and not click("Пройти обучение",true))
+assert(R.state==second and second.phase=="player")
+checkNoLesson()
+assert(not second.tutorialStep and not second.checkpoint.tutorialStep)
+click("Вернуть начало хода")
+click("Перемотать")
+assert(second.resetUsed and not second.tutorialStep)
 
 name="Другой"
 SlashCmdList.RIFTWATCH("")
 SlashCmdList.RIFTWATCH("")
 local third=deployment()
-assert(third~=second and third.introPending)
+assert(third~=second and not third.introPending)
+RiftWatchOnboardingDB[R.CharacterKey()]=nil
+third.introPending=true
 SlashCmdList.RIFTWATCH("")
 SlashCmdList.RIFTWATCH("")
-assert(R.state==third and click("Нет, играть"))
-print("Onboarding passed: first name/realm, accept, decline, resume prompt, arrival, reset and retained battles.")
+assert(R.state==third and not third.introPending and RiftWatchOnboardingDB[R.CharacterKey()])
+checkNoLesson()
+
+name="Знакомый"
+RiftWatchOnboardingDB[R.CharacterKey()]=true
+SlashCmdList.RIFTWATCH("")
+SlashCmdList.RIFTWATCH("")
+assert(not R.state)
+checkNoLesson()
+print("First opening passed: immediate deployment, no lesson prompt, legacy cleanup, rewind and retained battles.")

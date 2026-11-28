@@ -214,12 +214,12 @@ def frost_ground(tile,index):
 def dam_sections(gate,damaged):
     art=ImageOps.contain(gate,(120,88),Image.Resampling.LANCZOS)
     if damaged:
-        # Fractures cross the wooden door between the stone towers.
+        # Fractures cross both courses of the stone gate.
         d=ImageDraw.Draw(art)
         for path in [[(34,29),(39,34),(37,38),(44,43),(42,47),(48,53)],
                      [(76,43),(72,48),(76,52),(71,55),(75,62)]]:
-            d.line([(x+1,y) for x,y in path],fill="#d29869",width=2)
-            d.line(path,fill="#2d2730",width=2)
+            d.line([(x+1,y) for x,y in path],fill="#afb6c3",width=2)
+            d.line(path,fill="#292b37",width=2)
         d.line([(50,60),(58,62),(60,67)],fill="#3a3030")
     stage=Image.new("RGBA",(176,152))
     stage.alpha_composite(art,((176-art.width)//2,119-art.height))
