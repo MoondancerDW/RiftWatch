@@ -4,6 +4,9 @@ R.Audio = Audio
 
 local soundPath = "Interface\\AddOns\\RiftWatch\\Sound\\"
 local active = {}
+-- The victory cue has the longest release (3.6 s). Keep its handle available
+-- for mute/skip even if a new battle starts while it is still ringing.
+local maxCueSeconds = 4
 
 function Audio.Enabled()
     return RiftWatchSoundEnabled ~= false
@@ -25,7 +28,7 @@ local function play(cue)
     if not PlaySoundFile then return end
     local now = GetTime()
     for handle, started in pairs(active) do
-        if now - started > 1 then active[handle] = nil end
+        if now - started > maxCueSeconds then active[handle] = nil end
     end
     local ok, _, handle = pcall(PlaySoundFile, soundPath .. cue .. ".ogg", "SFX")
     if ok and type(handle) == "number" then active[handle] = now end

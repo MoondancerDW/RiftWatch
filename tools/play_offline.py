@@ -7,28 +7,56 @@ from time import perf_counter
 from types import SimpleNamespace
 import tkinter as tk
 
-from lupa.lua51 import LuaRuntime
 from PIL import ImageTk
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+from pygame import error as MixerError, mixer
 
-from render_preview import PROJECT, draw_frames
+from offline_runtime import ADDON, PROJECT, load_addon, resolve_sound
+from render_preview import draw_frames
 
 
 FONT = str(Path(os.environ["WINDIR"]) / "Fonts" / "segoeui.ttf") if "WINDIR" in os.environ else "DejaVuSans.ttf"
 BUTTONS = {1: "LeftButton", 2: "MiddleButton", 3: "RightButton"}
 
 
+class DesktopAudio:
+    def __init__(self):
+        mixer.set_num_channels(16)
+        self.sounds = {path: mixer.Sound(file=str(path)) for path in (ADDON / "Sound").glob("*.ogg")}
+        self.handles = {}
+        self.serial = 0
+
+    def play(self, path, channel):
+        sound = self.sounds[resolve_sound(path, channel)]
+        voice = mixer.find_channel(True)
+        voice.play(sound)
+        self.serial += 1
+        self.handles[voice.id] = self.serial
+        return True, self.serial
+
+    def stop(self, handle, fade_ms=0):
+        # A finished voice may have been reused before Lua releases its old handle.
+        for slot, current in self.handles.items():
+            if current == handle:
+                voice = mixer.Channel(slot)
+                if fade_ms:
+                    voice.fadeout(round(fade_ms))
+                else:
+                    voice.stop()
+                del self.handles[slot]
+                return
+
+
 class Playtest:
-    def __init__(self, root):
+    def __init__(self, root, audio, audio_error=None):
         self.root = root
         root.title("Дозор Разлома · офлайн-проверка")
-        self.lua = LuaRuntime(unpack_returned_tuples=True)
+        self.audio = audio
+        self.lua = load_addon(audio.play if audio else None, audio.stop if audio else None, perf_counter)
         self.g = self.lua.globals()
-        self.lua.execute((PROJECT / "tests/frame_mock.lua").read_text(encoding="utf-8-sig"))
-        addon = PROJECT / "RiftWatch"
-        for name in (addon / "RiftWatch.toc").read_text(encoding="utf-8-sig").splitlines():
-            if name.endswith(".lua"):
-                self.lua.execute((addon / name).read_text(encoding="utf-8-sig"))
-        self.lua.execute('AddonLoaded(); SlashCmdList.RIFTWATCH("")')
+        if audio_error:
+            self.g.RiftWatch.Audio.SetEnabled(False)
+        self.g.SlashCmdList.RIFTWATCH("")
         self.window = self.g.RiftWatchWindow
         self.width, self.height = round(self.window.w), round(self.window.h)
         self.canvas = tk.Canvas(root, width=self.width, height=self.height, bd=0, highlightthickness=0, background="#101719")
@@ -46,7 +74,10 @@ class Playtest:
         self.focus = None
         self.clock = perf_counter()
         self.requested = True
-        tk.Label(root, text="Офлайн-тест · звук WoW не используется · F2 меню карт · Esc закрыть диалог",
+        help_text = "F2 — выбор карты     Esc — закрыть диалог"
+        if audio_error:
+            help_text = f"Звук недоступен ({audio_error})     •     {help_text}"
+        tk.Label(root, text=help_text,
                  background="#132022", foreground="#c6d7d2", pady=6).pack(fill=tk.X)
         root.minsize(min(760,self.width),min(520,self.height))
 
@@ -298,6 +329,16 @@ class Playtest:
         assert iso.ordersLocked and not s.units[1].acted
         press_caption("Сброс")
         settle()
+        # Check the production UI mute button against actual mixer voices.
+        press_caption("Звук: вкл.")
+        serial = self.audio.serial
+        self.g.RiftWatch.Audio.Result("won")
+        assert self.audio.serial == serial
+        press_caption("Звук: выкл.")
+        self.g.RiftWatch.Audio.Result("won")
+        assert self.audio.serial == serial + 1
+        self.g.RiftWatch.Audio.StopAll()
+        assert not mixer.get_busy()
         press_caption(self.g.RiftWatch.Names.combat,roster=True)
         self.canvas.event_generate("<Motion>", **pointer_args(*button_center("Орудие")))
         assert self.g.GameTooltip.shown
@@ -331,6 +372,7 @@ class Playtest:
                 press_caption("Завершить ход")
             settle()
         assert s.phase=="won" and s.losses<s.maxLosses and s.reputation==1
+        assert self.audio.serial > serial + 1, "the battle produced no audio"
         assert not self.g.RiftWatchDefeatBanner.shown
         verify_score(s)
         self.key(SimpleNamespace(keysym="F2",char=""))
@@ -446,16 +488,29 @@ def main():
     parser.add_argument("--preview-dir",type=Path,help="save two preview frames from the smoke test")
     args=parser.parse_args()
     root=tk.Tk()
-    app=Playtest(root)
-    root.bind("<Configure>",lambda _: setattr(app,"requested",True))
-    root.update()
-    if args.smoke_test or args.all_maps:
-        app.smoke_test(args.preview_dir, args.all_maps)
-        print("Tk UI passed: map selection, zoom, held-button pan, tooltips, four-turn victory and all houses ablaze after defeat.")
-        root.destroy()
-    else:
-        app.update()
-        root.mainloop()
+    try:
+        audio = None
+        audio_error = None
+        try:
+            mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+        except MixerError as exc:
+            if args.smoke_test or args.all_maps:
+                raise
+            audio_error = str(exc)
+        else:
+            audio = DesktopAudio()
+        app=Playtest(root, audio, audio_error)
+        root.bind("<Configure>",lambda _: setattr(app,"requested",True))
+        root.update()
+        if args.smoke_test or args.all_maps:
+            app.smoke_test(args.preview_dir, args.all_maps)
+            print(f"Tk UI passed: combat, victory and defeat, audio toggle and {audio.serial} audio calls.")
+            root.destroy()
+        else:
+            app.update()
+            root.mainloop()
+    finally:
+        mixer.quit()
 
 
 if __name__=="__main__":

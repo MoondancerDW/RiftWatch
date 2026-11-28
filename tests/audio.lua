@@ -166,8 +166,12 @@ count=#played
 Audio.Result("won"); Audio.Result("lost"); Audio.Result("player")
 assert(table.concat(played,",",count+1)=="victory,defeat")
 
+local victoryHandle = serial - 1
+clock = clock + 1.3
+Audio.Update(frame("emerge"), -1, 0)
 Audio.SetEnabled(false)
 assert(not Audio.Enabled() and RiftWatchSoundEnabled == false and stopped[serial])
+assert(stopped[victoryHandle], "mute must stop a result cue still ringing after another sound starts")
 local previous = #played
 Audio.Update(frame("emerge"),-1,0); assert(#played == previous)
 dofile("RiftWatch/Audio.lua")

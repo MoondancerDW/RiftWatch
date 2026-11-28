@@ -49,6 +49,50 @@ def font(path, pixels):
     return ImageFont.truetype(path, pixels)
 
 
+@lru_cache(maxsize=128)
+def solid_region(w, h, color):
+    return Image.new("RGBA", (w, h), color)
+
+
+@lru_cache(maxsize=512)
+def sprite_region(path, uv, w, h, channels):
+    sheet = atlas(path)
+    a, b, c, d = uv
+    image = sheet.crop((floor(a * sheet.width), floor(c * sheet.height),
+                        ceil(b * sheet.width), ceil(d * sheet.height)))
+    image = image.resize((w, h), Image.Resampling.NEAREST)
+    if any(v != 1 for v in channels):
+        image = Image.merge("RGBA", tuple(band.point(lambda x, v=v: round(x * v))
+                                           for band, v in zip(image.split(), channels)))
+    return image
+
+
+@lru_cache(maxsize=320)
+def text_region(text, w, h, font_path, pixels, wrap, valign, align, color):
+    face = font(font_path, pixels)
+    lines = []
+    for para in text.splitlines():
+        current = ""
+        for word in para.split(" "):
+            candidate = (current + " " + word).lstrip()
+            if wrap is not False and current and face.getlength(candidate) > w:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        lines.append(current)
+    height = round(face.size * 1.12)
+    y = 0 if valign == "TOP" else (h - height * len(lines)) / 2
+    image = Image.new("RGBA", (w, h))
+    pen = ImageDraw.Draw(image)
+    for line in lines:
+        space = w - face.getlength(line)
+        x = space / 2 if align == "CENTER" else space if align == "RIGHT" else 0
+        pen.text((x, y + height / 2), line, font=face, fill=color, anchor="lm")
+        y += height
+    return image
+
+
 def draw_frames(frames, font_path, scale=2, bounds=None, preview=True):
     root = next(f for _, f in frames.items() if f.name == "RiftWatchWindow")
     scene = Image.new("RGBA", (int(root.w * scale), int(root.h * scale)))
@@ -112,47 +156,21 @@ def draw_frames(frames, font_path, scale=2, bounds=None, preview=True):
     def texture(f, w, h):
         if f.rgba:
             r, g, b, a = rgba(f.rgba)
-            return Image.new("RGBA", (w, h), (r, g, b, round(a * (f.alpha if f.alpha is not None else 1))))
+            alpha = f.alpha if f.alpha is not None else 1
+            return solid_region(w, h, (r, g, b, round(a * alpha)))
         if not f.texture:
             return None
-        sheet = atlas(f.texture)
-        a, b, c, d = components(f.uv, [0, 1, 0, 1])
-        image = sheet.crop((floor(a * sheet.width), floor(c * sheet.height),
-                            ceil(b * sheet.width), ceil(d * sheet.height)))
-        image = image.resize((w, h), Image.Resampling.NEAREST)
+        uv = tuple(components(f.uv, [0, 1, 0, 1]))
         channels = components(f.vertex, [1, 1, 1])
         if len(channels) == 3:
             channels.append(1)
         channels[3] *= f.alpha if f.alpha is not None else 1
-        if any(v != 1 for v in channels):
-            image = Image.merge("RGBA", tuple(band.point(lambda x, v=v: round(x * v))
-                                               for band, v in zip(image.split(), channels)))
-        return image
+        return sprite_region(f.texture, uv, w, h, tuple(channels))
 
     def lettering(f, w, h):
         zoom = (f.GetEffectiveScale(f) / root.GetEffectiveScale(root)) if bounds else 1
-        face = font(font_path, max(7, round((f.font or 12) * scale * zoom)))
-        lines = []
-        for para in str(f.text).splitlines():
-            current = ""
-            for word in para.split(" "):
-                candidate = (current + " " + word).lstrip()
-                if f.wrap is not False and current and face.getlength(candidate) > w:
-                    lines.append(current)
-                    current = word
-                else:
-                    current = candidate
-            lines.append(current)
-        height = round(face.size * 1.12)
-        y = 0 if f.valign == "TOP" else (h - height * len(lines)) / 2
-        image = Image.new("RGBA", (w, h))
-        pen = ImageDraw.Draw(image)
-        for line in lines:
-            space = w - face.getlength(line)
-            x = space / 2 if f.align == "CENTER" else space if f.align == "RIGHT" else 0
-            pen.text((x, y + height / 2), line, font=face, fill=rgba(f.color), anchor="lm")
-            y += height
-        return image
+        pixels = max(7, round((f.font or 12) * scale * zoom))
+        return text_region(str(f.text), w, h, font_path, pixels, f.wrap, f.valign, f.align, rgba(f.color))
 
     regions = [f for _, f in frames.items() if f.kind in ("Text", "Texture", "EditBox")
                and f.layer != "HIGHLIGHT" and visible(f.index) and attached(f.index)]
@@ -178,6 +196,7 @@ def draw_frames(frames, font_path, scale=2, bounds=None, preview=True):
             if f.kind != "Texture" and f.alpha is not None:
                 inherited *= f.alpha
             if inherited < 1:
+                image = image.copy()
                 image.putalpha(image.getchannel("A").point(lambda a: round(a * inherited)))
             scene.alpha_composite(image, (l, t), (l-x, t-y, r-x, b-y))
     image = scene.convert("RGB")
