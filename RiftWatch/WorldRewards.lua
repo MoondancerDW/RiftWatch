@@ -16,16 +16,11 @@ for _, id in ipairs(bookList) do donations[id] = true end
 -- Two primary slots plus the secondary professions use stable Classic skill IDs.
 local professions = {164,165,171,182,185,186,197,202,333,356,393,129}
 local trainedCaps = {150,225,300}
-local paid = {level={},skill={},library={}}
-
-local function grant(source, key)
-    if paid[source][key] then return end
-    if R.Collection.Grant(source,key,1) then paid[source][key]=true end
-end
-
 local function levels(level)
     if type(level)~="number" then return end
-    for milestone=5,math.min(60,level),5 do grant("level",tostring(milestone)) end
+    for milestone=5,math.min(60,level),5 do
+        R.Collection.GrantCharacter("level",tostring(milestone),1)
+    end
 end
 
 local function skills()
@@ -33,9 +28,16 @@ local function skills()
     if not infoByID then return end
     for _,id in ipairs(professions) do
         local info = infoByID(id)
-        if info and info.skillID==id and not info.isHeader and (info.rank or 0)>0 then
+        if info and info.skillID==id and not info.isHeader and (info.rank or 0)>0 and (info.maxRank or 0)>=75 then
             for _,cap in ipairs(trainedCaps) do
-                if (info.maxRank or 0)>=cap then grant("skill",id.."-"..cap) end
+                local claim=id.."-"..cap
+                if info.maxRank>=cap then
+                    R.Collection.GrantCharacter("skill",claim,1,true)
+                else
+                    -- A lower, positively trained ceiling can start another course.
+                    -- Empty skill data during loading or unlearning never rearms a tier.
+                    R.Collection.RearmCharacter("skill",claim)
+                end
             end
         end
     end
@@ -45,8 +47,8 @@ local function books()
     local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
     if not completed then return end
     for _,id in ipairs(bookList) do
-        local key=tostring(id)
-        if not paid.library[key] and completed(id) then grant("library",key) end
+        -- The character's completion flag proves the first hand-in only.
+        if completed(id) then R.Collection.GrantCharacter("library",tostring(id),1) end
     end
 end
 
@@ -59,7 +61,7 @@ function rewards.Reconcile()
 end
 
 local frame=CreateFrame("Frame")
-for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","SKILL_LINES_CHANGED","QUEST_TURNED_IN"}) do
+for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","SKILL_LINES_CHANGED","QUEST_ACCEPTED","QUEST_TURNED_IN"}) do
     frame:RegisterEvent(event)
 end
 frame:SetScript("OnEvent",function(self,event,value)
@@ -69,10 +71,17 @@ frame:SetScript("OnEvent",function(self,event,value)
     elseif event=="QUEST_LOG_UPDATE" then
         -- Quest completion flags can arrive after the character enters the world.
         if rewards.Reconcile() then self:UnregisterEvent(event) end
-    elseif event=="QUEST_TURNED_IN" then
-        if donations[value] and R.Collection.Ready() then grant("library",tostring(value)) end
-    elseif event=="PLAYER_LEVEL_UP" then
-        if R.Collection.Ready() then levels(value) end
+    elseif event=="QUEST_ACCEPTED" and donations[value] and R.Collection.Ready() then
+        -- A new server-issued offer is a distinct opportunity if this book was
+        -- previously delivered. A second notification of the same acceptance is harmless.
+        local key=tostring(value)
+        local completed=C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
+        if completed and completed(value) then R.Collection.GrantCharacter("library",key,1) end
+        R.Collection.RearmCharacter("library",key)
+    elseif event=="QUEST_TURNED_IN" and donations[value] and R.Collection.Ready() then
+        R.Collection.GrantCharacter("library",tostring(value),1,true)
+    elseif event=="PLAYER_LEVEL_UP" and R.Collection.Ready() then
+        levels(value)
     elseif event=="SKILL_LINES_CHANGED" and R.Collection.Ready() then
         skills()
     end

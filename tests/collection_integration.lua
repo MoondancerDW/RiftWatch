@@ -1,4 +1,4 @@
--- Full TOC: native world events and settling a saved battle share one personal ledger.
+-- Full TOC: native world events and settling a saved battle share one account ledger.
 local player,realm,guid,level="Tester","Realm","Player-1-0001",10
 function UnitFullName(unit) if unit=="player" then return player,realm end end
 function GetNormalizedRealmName() return "" end
@@ -51,3 +51,28 @@ legacy.phase,legacy.reputation="won",1
 R.RecordFinishedBattle(legacy)
 assert(C.Balance()==4 and not legacy.collectionBattleId)
 print("Restored mission, world milestones and old rating settle correctly")
+
+-- A new character earns the very same world milestones into the same wallet.
+-- Start a repeat of the same map; switch characters mid-board and finish it.
+local firstPersonal=RiftWatchLeaderDB
+player,guid="Alt","Player-1-0002"
+RiftWatchLeaderDB=nil
+R,C=boot()
+MockDispatchEvent("PLAYER_LOGIN")
+MockDispatchEvent("PLAYER_ENTERING_WORLD")
+assert(C.Balance()==7)
+local repeatWin=assert(R.New(62,"battery","normal"))
+local repeatId=repeatWin.collectionBattleId
+assert(repeatId and repeatId~=receipt)
+player,guid="Tester","Player-1-0001"
+RiftWatchLeaderDB=firstPersonal
+R,C=boot()
+MockDispatchEvent("PLAYER_LOGIN")
+MockDispatchEvent("PLAYER_ENTERING_WORLD")
+assert(R.state==repeatWin and C.Balance()==7)
+repeatWin.phase,repeatWin.reputation="won",1
+R.RecordFinishedBattle(repeatWin)
+assert(C.Balance()==8)
+MockDispatchEvent("QUEST_TURNED_IN",81951)
+R.RecordFinishedBattle(repeatWin)
+assert(C.Balance()==8 and repeatWin.collectionBattleId==repeatId)

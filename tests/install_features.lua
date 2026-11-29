@@ -17,7 +17,7 @@ R.Checkpoint(old)
 RiftWatchDB={version=1,mission=old}
 loadAddon()
 R=RiftWatch
-assert(RiftWatchDB.version==6 and R.state==old)
+assert(RiftWatchDB.version==7 and R.state==old)
 assert(old.phase=="player" and old.losses==2 and old.maxLosses==3 and old.gridDefense==20)
 assert(old.grid==nil and old.checkpoint.losses==2)
 assert(R.ResetTurn(old) and old.losses==2)
@@ -34,7 +34,7 @@ R.Checkpoint(v2)
 RiftWatchDB={version=2,mission=v2}
 loadAddon()
 R=RiftWatch
-assert(RiftWatchDB.version==6 and R.state==v2 and v2.scenarioId=="battery")
+assert(RiftWatchDB.version==7 and R.state==v2 and v2.scenarioId=="battery")
 assert(v2.queued[22]=="firefly" and v2.checkpoint.queued[22]=="firefly" and not v2.enemyKinds)
 assert(enemy.kind=="scorpion" and enemy.hp==3 and not enemy.intent and not enemy.webId)
 assert(v2.checkpoint.units[enemy.id].kind=="scorpion")
@@ -48,7 +48,7 @@ R.Checkpoint(v3)
 RiftWatchDB={version=3,mission=v3}
 loadAddon()
 R=RiftWatch
-assert(RiftWatchDB.version==6 and v3.winter and v3.checkpoint.winter)
+assert(RiftWatchDB.version==7 and v3.winter and v3.checkpoint.winter)
 assert(v3.scenario.props[depot].hp==1 and v3.checkpoint.scenario.props[depot].maxHp==1)
 
 local v4=R.New(79)
@@ -58,7 +58,7 @@ v4.pod.status,v4.undoMoves,v4.maxLosses="collected",{{podStatus="field",maxLosse
 RiftWatchDB={version=4,mission=v4}
 loadAddon()
 R=RiftWatch
-assert(RiftWatchDB.version==6 and v4.maxLosses==3 and v4.gridDefense==35 and v4.undoMoves[1].gridDefense==20)
+assert(RiftWatchDB.version==7 and v4.maxLosses==3 and v4.gridDefense==35 and v4.undoMoves[1].gridDefense==20)
 assert(v4.checkpoint.maxLosses==3 and v4.checkpoint.gridDefense==20 and v4.scoreStats.approximate)
 
 RiftWatchLeaderDB=nil

@@ -49,7 +49,7 @@ local first=deployment()
 assert(R.Iso.ordersLocked)
 settle()
 checkNoLesson()
-assert(deployment()==first and RiftWatchOnboardingDB[R.CharacterKey()])
+assert(deployment()==first and RiftWatchOnboardingDB.account)
 SlashCmdList.RIFTWATCH("")
 SlashCmdList.RIFTWATCH("")
 assert(R.state==first)
@@ -60,7 +60,7 @@ realm="Второй мир"
 R.Replay.SetFast(true)
 SlashCmdList.RIFTWATCH("")
 local second=deployment()
-assert(second~=first and RiftWatchOnboardingDB[R.CharacterKey()])
+assert(second==first and RiftWatchOnboardingDB.account)
 checkNoLesson()
 local positions={}
 for p=1,64 do if second.deploy[p] then positions[#positions+1]=p end end
@@ -86,19 +86,12 @@ assert(second.resetUsed and not second.tutorialStep)
 name="Другой"
 SlashCmdList.RIFTWATCH("")
 SlashCmdList.RIFTWATCH("")
-local third=deployment()
-assert(third~=second and not third.introPending)
-RiftWatchOnboardingDB[R.CharacterKey()]=nil
-third.introPending=true
-SlashCmdList.RIFTWATCH("")
-SlashCmdList.RIFTWATCH("")
-assert(R.state==third and not third.introPending and RiftWatchOnboardingDB[R.CharacterKey()])
+assert(R.state==second and R.state.resetUsed and R.state.phase=="player")
 checkNoLesson()
 
-name="Знакомый"
-RiftWatchOnboardingDB[R.CharacterKey()]=true
+-- A legacy per-character first-open flag converts to the account flag.
+RiftWatchOnboardingDB={["old-realm"]=true}
 SlashCmdList.RIFTWATCH("")
 SlashCmdList.RIFTWATCH("")
-assert(not R.state)
-checkNoLesson()
-print("First opening passed: immediate deployment, no lesson prompt, legacy cleanup, rewind and retained battles.")
+assert(R.state==first and RiftWatchOnboardingDB.account)
+print("One introduction and one board for all characters and realms.")

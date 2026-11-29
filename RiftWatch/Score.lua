@@ -298,17 +298,44 @@ function R.CompletedContract(s)
     return mainTotal+bonusTotal>0 and main>=mainTotal and bonus>=bonusTotal
 end
 
+-- A v6 terminal save may be opened by an alt before its original owner logs in.
+-- Keep the attribution until that character can publish their own result.
+function R.FlushDeferredResults(key)
+    local pending=RiftWatchDB and RiftWatchDB.deferredResults
+    if not pending or not pending[key] then return end
+    for _,result in ipairs(pending[key]) do
+        if result.victory then R.Leaders.RecordVictory(result.map) end
+        if result.total then
+            R.Leaders.Record(result.map,result.total,result.grade,result.difficulty,result.ratingVersion)
+        end
+    end
+    pending[key]=nil
+    if not next(pending) then RiftWatchDB.deferredResults=nil end
+end
+
 function R.RecordFinishedBattle(s)
     if not R.Leaders or not s or (s.phase~="won" and s.phase~="lost") then return end
-    local map=s.scenarioId or "defense"
-    -- The current battle save is account-wide, but unlocks and records belong to the character.
-    if s.phase=="won" and not s.victoryRecorded and not s.leaderRecorded then
-        R.Leaders.RecordVictory(map)
-        s.victoryRecorded=true
-    end
+    local who=R.CharacterKey and R.CharacterKey()
+    if not who and (UnitFullName or UnitName) then return end
     if R.Collection and R.CompletedContract(s) then R.Collection.GrantBattle(s) end
-    if s.leaderRecorded or not s.scoreStats or s.scoreStats.approximate then return end
-    local score=R.Score(s)
+    if s.leaderRecorded then return end
+    local map=s.scenarioId or "defense"
+    local victory=s.phase=="won" and not s.victoryRecorded
+    local score=s.scoreStats and not s.scoreStats.approximate and R.Score(s)
+    s.resultOwner=s.resultOwner or who
+    if who and s.resultOwner~=who and RiftWatchDB then
+        if not victory and not score then return end
+        local pending=RiftWatchDB.deferredResults or {}
+        RiftWatchDB.deferredResults=pending
+        local records=pending[s.resultOwner] or {}
+        pending[s.resultOwner]=records
+        records[#records+1]={map=map,victory=victory,total=score and score.total,
+            grade=score and score.grade,difficulty=score and score.difficulty,ratingVersion=score and score.ratingVersion}
+        s.leaderRecorded=true
+        return
+    end
+    if victory then R.Leaders.RecordVictory(map); s.victoryRecorded=true end
+    if not score then return end
     local changed=R.Leaders.Record(map,score.total,score.grade,score.difficulty,score.ratingVersion)
     s.leaderRecorded=true
     return changed

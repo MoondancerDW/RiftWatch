@@ -4,7 +4,8 @@ local Trade = {Version=1}
 R.CardTrade = Trade
 
 -- V1 exchanges zero or one card on either side, using direct whispers to group members.
--- Collection owns the inventory and escrow. This journal records the coordinator's decision.
+-- Account inventory owns escrow; the character that started a trade owns its wire identity.
+-- Other characters may use the rest of the inventory while this character is logged out.
 local prefix = "RWCardTrade"
 local frame = CreateFrame("Frame")
 local sendMessage, invitation
@@ -138,7 +139,9 @@ local function retry(_,elapsed)
     if retryAfter<5 then return end
     retryAfter=0
     local db=database()
-    if db and db.active then sendState(db.active) else frame:SetScript("OnUpdate",nil) end
+    if db and db.active then
+        if Cards.Ready() then sendState(db.active) end
+    else frame:SetScript("OnUpdate",nil) end
 end
 
 local function start(s)
@@ -165,7 +168,7 @@ end
 -- takes both revisions shown to the player so a late click cannot approve a counteroffer.
 function Trade.Invite(unit)
     local db=database()
-    if not db or db.active or not sendMessage or type(unit)~="string" or not UnitGUID then return false end
+    if not db or db.active or not Cards.Ready() or not sendMessage or type(unit)~="string" or not UnitGUID then return false end
     local peer=UnitGUID(unit)
     local owner=UnitGUID("player")
     if not owner or not owner:match("^[%w%-]+$") or #owner>48 or not peer or not member(nil,peer) then return false end
@@ -180,7 +183,7 @@ end
 function Trade.Join(id)
     local db=database()
     local pending=invitation
-    if not db or db.active or not pending or pending.id~=id or not member(nil,pending.peer) then return false end
+    if not db or db.active or not Cards.Ready() or not pending or pending.id~=id or not member(nil,pending.peer) then return false end
     invitation=nil
     start(session(id,pending.peer,false,"open"))
     return true
@@ -271,7 +274,7 @@ local function newOffer(db,s,fields)
 end
 
 local function receive(tag,text,channel,sender)
-    if tag~=prefix or channel~="WHISPER" or type(text)~="string" or #text>240 then return end
+    if tag~=prefix or channel~="WHISPER" or type(text)~="string" or #text>240 or not Cards.Ready() then return end
     local key=nameKey(sender)
     if not key then return end
     local peer=member(key)

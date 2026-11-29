@@ -17,11 +17,12 @@ local function client(name,other,saved)
         if connected and (unit=="party1" or unit=="target") then return other,"TestRealm" end
     end
     e.UnitFullName=unitName
-    e.UnitGUID=function(unit) local n=unitName(unit); return n and "Player-99-"..(n=="Amber" and "100" or "200") end
+    e.UnitGUID=function(unit) local n=unitName(unit); return n and "Player-99-"..({Amber="100",Berry="200",Alt="300"})[n] end
     e.GetRealmName=function() return "TestRealm" end
     e.IsInGroup=function() return connected end
     e.IsInRaid=function() return false end
     e.time=function() return 1900000000 end
+    e.RiftWatchAccountCollectionDB=saved and copy(saved.account)
     e.RiftWatchCollectionDB=saved and copy(saved.collection)
     e.RiftWatchTradeDB=saved and copy(saved.trade)
 
@@ -59,7 +60,7 @@ local function client(name,other,saved)
     assert(C.RegisterPool("p.amber",{{id="p.amber",weight=1}}))
     assert(C.RegisterPool("p.berry",{{id="p.berry",weight=1}}))
     local me={C=C,T=T,event=event}
-    function me.save() return {collection=copy(e.RiftWatchCollectionDB),trade=copy(e.RiftWatchTradeDB)} end
+    function me.save() return {account=copy(e.RiftWatchAccountCollectionDB),collection=copy(e.RiftWatchCollectionDB),trade=copy(e.RiftWatchTradeDB)} end
     function me.tick()
         for _,f in ipairs(frames) do if f.scripts.OnUpdate then f.scripts.OnUpdate(f,6) end end
     end
@@ -113,6 +114,12 @@ assert(confirm(A,id) and confirm(B,id))
 local commit,ready
 flush(function(p) if kind(p,"R") then ready=p;return true end end)
 local hostPreparation,guestPreparation=A.save(),B.save()
+-- A different character sees the shared pilot and its lock, but does not resume
+-- or cancel Amber's deal, even when in the same party as its counterparty.
+local alt=client("Alt","Berry",{account=hostPreparation.account})
+assert(not alt.T.View() and not alt.T.Cancel(id))
+assert(alt.C.Get(ax) and alt.C.TradeReserved(ax) and not alt.C.Equip(1,"pilot",ax))
+alt.tick();assert(#bus==0)
 deliver(assert(ready))
 flush(function(p) if kind(p,"C") then commit=p;return true end end)
 assert(commit and A.T.View().phase=="committed" and B.T.View().phase=="prepared")

@@ -1121,13 +1121,13 @@ end
 
 local function firstOpen(key)
     if not key then return false end
-    if type(RiftWatchOnboardingDB)~="table" then RiftWatchOnboardingDB={} end
-    if RiftWatchOnboardingDB[key] then return false end
-    local needsBattle=not R.state
-    if not needsBattle or startGame(nil,"defense","normal") then
-        RiftWatchOnboardingDB[key]=true
-    end
-    return needsBattle
+    local seen=RiftWatchOnboardingDB
+    if type(seen)~="table" then seen={}; RiftWatchOnboardingDB=seen end
+    if seen.account then return false end
+    -- Older installs stored one flag per character.
+    if R.state or next(seen) then seen.account=true; return false end
+    if startGame(nil,"defense","normal") then seen.account=true; return true end
+    return false
 end
 
 local unlockCodes={
@@ -1859,8 +1859,24 @@ SlashCmdList.RIFTWATCH=function(msg)
     if msg=="" and U.frame:IsShown() then U.frame:Hide(); return end
     if U.playing then return end
     local key=R.CharacterKey()
-    if R.SelectCharacterBattle(key) then
-        if R.state then autoSelect() else U.id=nil; clearAim() end
+    if msg=="resume" or msg:match("^resume%s") then
+        local slot=tonumber(msg:match("^resume%s+(%d+)$"))
+        if slot and R.ResumeLegacyBattle(slot) then
+            clearOldTutorial(R.state)
+            R.RecordFinishedBattle(R.state)
+            autoSelect()
+            U.frame:Show()
+            refresh()
+        elseif DEFAULT_CHAT_FRAME then
+            local slots=RiftWatchDB and RiftWatchDB.legacyBattles or {}
+            local lines={#slots>0 and "Прежние бои. Команда: /rift resume номер" or "Прежних боёв нет."}
+            for i,entry in ipairs(slots) do
+                local scenario=R.ScenarioById[entry.mission.scenarioId or "defense"]
+                lines[#lines+1]=i..". "..scenario.name.." ("..(entry.owner or "общий бой")..")"
+            end
+            DEFAULT_CHAT_FRAME:AddMessage(table.concat(lines,"\n"))
+        end
+        return
     end
     clearOldTutorial(R.state)
     local numeric=msg:match("^(%d+)$") or msg:match("^new%s+(%d+)$")

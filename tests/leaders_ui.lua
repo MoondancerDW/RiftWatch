@@ -50,7 +50,7 @@ press("Отмена")
 assert(R.Leaders.Record("convoy",1000,"S"))
 assert(R.Leaders.Record("sluice",820,"A"))
 for i=1,12 do
-    RiftWatchLeaderDB.ratingTables[R.RatingVersion].peers["fixture"..i]={
+    RiftWatchAccountLeaderDB.tables[R.RatingVersion].peers["fixture"..i]={
         name=i<=2 and "Вейла" or "Игрок"..i,
         realm=i==1 and "Долина" or "Шторм",
         class=i==1 and "MAGE" or "HUNTER",

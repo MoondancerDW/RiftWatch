@@ -5,10 +5,10 @@ function UnitFullName() return who,realm end
 function UnitGUID() return guid end
 dofile("RiftWatch/Collection.lua")
 local R,C=RiftWatch,RiftWatch.Collection
-assert(not C.Ready() and RiftWatchCollectionDB==nil)
+assert(not C.Ready() and RiftWatchAccountCollectionDB==nil)
 guid=nil
 AddonLoaded()
-assert(not C.Ready() and RiftWatchCollectionDB==nil)
+assert(not C.Ready() and RiftWatchAccountCollectionDB==nil)
 guid="Player-1-AAAA"
 assert(C.Ready() and C.Balance()==0 and #C.List()==0)
 local defaults=C.Loadout()
@@ -33,10 +33,10 @@ assert(not C.RegisterPool("bad",{{id="unknown",weight=2}}))
 assert(not C.RegisterPool("bad",{{id="pilot.red",weight=0}}))
 assert(not C.RegisterPool("bad",{{id="pilot.red",weight=2},[5]={id="pilot.blue",weight=2}}))
 assert(C.Grant("skill","mining:150",5))
-local tip=RiftWatchCollectionDB.seal
+local tip=RiftWatchAccountCollectionDB.seal
 assert(C.Grant("skill","mining:150",5))
 assert(not C.Grant("skill","mining:150",4))
-assert(RiftWatchCollectionDB.seal==tip and C.Balance()==5)
+assert(RiftWatchAccountCollectionDB.seal==tip and C.Balance()==5)
 local pilot=assert(C.Draw("new.pilot","one"))
 local art=assert(C.Draw("new.artifact","two"))
 local mech=assert(C.Draw("new.machine","three"))
@@ -69,12 +69,12 @@ local function clone(v)
     return n
 end
 local function reload(db)
-    RiftWatchCollectionDB=db
+    RiftWatchAccountCollectionDB=db
     dofile("RiftWatch/Collection.lua")
     C=R.Collection
     AddonLoaded()
 end
-local clean=clone(RiftWatchCollectionDB)
+local clean=clone(RiftWatchAccountCollectionDB)
 reload(clone(clean))
 assert(C.Balance()==3 and #C.List()==3)
 -- History can be recovered before the catalogue is published; old draws do not reroll.
@@ -99,7 +99,7 @@ local function damaged(fragment,replacement)
     local balance,err=C.Balance()
     assert(balance==nil and err=="damaged-collection")
     assert(not C.Grant("level","20",1) and not C.Draw("new.pilot","retry"))
-    assert(RiftWatchCollectionDB==copy and copy.seal==savedSeal)
+    assert(RiftWatchAccountCollectionDB==copy and copy.seal==savedSeal)
 end
 -- Inflating earned currency and substituting a more valuable pilot are separate attacks.
 damaged("G|skill|mining:150|5","G|skill|mining:150|500")
@@ -107,22 +107,22 @@ damaged("D|one|new.pilot|pilot.red","D|one|new.pilot|pilot.blue")
 local truncated=clone(clean)
 table.remove(truncated.events)
 reload(truncated)
-assert(not C.Ready() and RiftWatchCollectionDB==truncated)
+assert(not C.Ready() and RiftWatchAccountCollectionDB==truncated)
 local future=clone(clean)
-future.version=2
+future.version=3
 reload(future)
-assert(not C.Ready() and RiftWatchCollectionDB==future)
+assert(not C.Ready() and RiftWatchAccountCollectionDB==future)
 local fake=clone(clean)
 fake.balance=1000000; fake.cards={fake="pilot.blue"}
 reload(fake)
 assert(C.Balance()==3 and not C.Get("fake"))
 who,guid="Second","Player-1-BBBB"
-assert(not C.Ready() and RiftWatchCollectionDB==fake)
+assert(C.Ready() and C.Balance()==3 and C.Get(pilot.uid))
 reload(nil)
 register()
 assert(C.Grant("level","5",1))
 local theirs=assert(C.Draw("new.machine","roll"))
-local vaultB=RiftWatchCollectionDB
+local vaultB=RiftWatchAccountCollectionDB
 who,guid="First","Player-1-AAAA"
 reload(clone(clean)); register()
 local give={{uid=pilot.uid,id=pilot.id}}
@@ -135,7 +135,7 @@ assert(C.TradeLock("tx.1",give,take))
 assert(C.TradeLock("tx.1",give,take) and not C.TradeLock("tx.1",give,{}))
 assert(C.TradeReserved(pilot.uid) and not C.Equip(1,"pilot",pilot.uid))
 assert(not C.TradeLock("tx.2",give,{}) and not C.TradeLock("tx.2",{},take))
-local vaultA=clone(RiftWatchCollectionDB)
+local vaultA=clone(RiftWatchAccountCollectionDB)
 reload(vaultA); register()
 assert(C.TradeState("tx.1")=="locked" and C.TradeReserved(theirs.uid))
 assert(C.TradeCommit("tx.1") and C.TradeCommit("tx.1") and not C.TradeCancel("tx.1"))
@@ -147,7 +147,7 @@ assert(C.TradeLock("tx.0",take,give) and C.TradeCancel("tx.0") and C.TradeCancel
 assert(not C.TradeCommit("tx.0") and C.Get(theirs.uid) and not C.Get(pilot.uid))
 assert(C.TradeLock("tx.1",take,give) and C.TradeCommit("tx.1"))
 assert(C.Get(pilot.uid).kind=="pilot" and not C.Get(theirs.uid))
--- Replaying the original completed battle at another character never grants its ticket.
+-- This separate peer account cannot collect an unknown-origin battle.
 assert(not C.GrantBattle(mission) and C.Balance()==0)
 print("collection PASS")
 
@@ -162,7 +162,7 @@ time=function() return 123456 end
 GetTime=function() return 1 end
 reload(nil); weights()
 assert(C.Grant("test","fund1",10000) and C.Grant("test","fund2",10000))
-local baseline=clone(RiftWatchCollectionDB)
+local baseline=clone(RiftWatchAccountCollectionDB)
 local rare,pairsOfRare,last=0,0,false
 local first={}
 for i=1,20000 do
@@ -182,7 +182,7 @@ for i=1,10 do
 end
 assert(C.Balance()==19990)
 
-local beforeNextDraw=clone(RiftWatchCollectionDB)
+local beforeNextDraw=clone(RiftWatchAccountCollectionDB)
 local later=assert(C.Draw("test.weighted","later"))
 reload(beforeNextDraw); weights()
 assert(not C.TradeLock("future",{},{{uid=later.uid,id=later.id}}))

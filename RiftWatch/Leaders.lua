@@ -89,48 +89,14 @@ local function supportedRating(version)
     return version~=nil and protocols[version]~=nil
 end
 
-function Leaders.HasVictory(id)
-    return database().wins[id]==true
-end
-
-function Leaders.RecordVictory(id)
-    if not R.ScenarioById[id] or Leaders.HasVictory(id) then return false end
-    database().wins[id]=true
-    notify()
-    return true
-end
-
-function Leaders.VictoryCount()
-    local count,required=0,0
-    local wins=database().wins
-    for _,spec in ipairs(R.Scenarios) do
-        if not spec.requiresVictories then
-            required=required+1
-            if wins[spec.id] then count=count+1 end
-        end
-    end
-    return count,required
-end
-
-function Leaders.UnlockFinale()
-    database().finaleUnlocked=true
-end
-
-function R.CanStartScenario(id)
-    local spec=R.ScenarioById[id]
-    if not spec then return false end
-    if not spec.requiresVictories then return true end
-    if id=="finale" and database().finaleUnlocked then return true end
-    local count,required=Leaders.VictoryCount()
-    return count==required
-end
-
 local function normalizeRealm(realm)
     return type(realm)=="string" and (realm:gsub("%s+", "")) or ""
 end
 
 local function ownRealm()
-    return normalizeRealm(GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName and GetRealmName())
+    local realm=GetNormalizedRealmName and GetNormalizedRealmName()
+    if not realm or realm=="" then realm=GetRealmName and GetRealmName() end
+    return normalizeRealm(realm)
 end
 
 local function identity(name, realm, class)
@@ -155,6 +121,136 @@ local function rosterIdentity(unit, raidIndex)
     return identity(name,realm,class)
 end
 
+local function trimPeers(peers)
+    local count, oldest, stamp = 0,nil,math.huge
+    for key,peer in pairs(peers) do
+        count=count+1
+        local seen=type(peer)=="table" and tonumber(peer.seen) or 0
+        if not roster[key] and seen<stamp then oldest,stamp=key,seen end
+    end
+    if count>maxPeers and oldest then peers[oldest]=nil end
+end
+
+-- Personal records stay attributable to their author in all existing wire formats.
+-- The account view keeps one winning author for each map and rating, plus locally seen peers.
+local lastPersonal,lastAccount,lastKey,lastClass
+local function accountBoard(db, version)
+    local board=db.tables[version]
+    if not board then
+        board={best={},peers={}}
+        db.tables[version]=board
+    end
+    return board
+end
+
+local function addBest(target,id,record,author)
+    local old=target[id]
+    if not better(record,old) then
+        if author and author.class and old.author and old.author.key==author.key then old.author.class=author.class end
+        return false
+    end
+    target[id]={score=record.score,grade=record.grade,difficulty=record.difficulty or "normal",
+        author=author}
+    return true
+end
+
+local function addPeer(peers,who,records,stamp,version)
+    local peer=peers[who.key]
+    if not peer then
+        peer={name=who.name,realm=who.realm,best={}}
+        peers[who.key]=peer
+    end
+    local changed=who.class and peer.class~=who.class
+    peer.class=who.class or peer.class
+    peer.seen=math.max(tonumber(peer.seen) or 0,tonumber(stamp) or 0)
+    for map,record in pairs(records) do
+        if type(record)=="table" and validRecord(map,record.score,record.grade,record.difficulty or "normal",version)
+            and addBest(peer.best,map,record) then changed=true end
+    end
+    trimPeers(peers)
+    return changed
+end
+
+local function account()
+    local who=rosterIdentity("player")
+    if not who or who.realm=="" then return end
+    local localDB=database()
+    local db=RiftWatchAccountLeaderDB
+    if db==nil then
+        db={version=1,characters={},wins={},tables={}}
+        RiftWatchAccountLeaderDB=db
+    end
+    if type(db)~="table" or db.version~=1 or type(db.characters)~="table" or type(db.wins)~="table" or type(db.tables)~="table" then return end
+    if lastPersonal==localDB and lastAccount==db and lastKey==who.key and lastClass==who.class then return db,who end
+    db.characters[who.key]=true
+    for id,won in pairs(localDB.wins) do
+        if won and R.ScenarioById[id] then db.wins[id]=true end
+    end
+    if localDB.finaleUnlocked then db.finaleUnlocked=true end
+    -- Re-merge personal files on login, e.g. after temporarily using an older addon.
+    -- Maxima, unlock flags and peer sets are idempotent.
+    for version=1,R.RatingVersion do
+        local stored=ratingTable(version)
+        if stored and type(stored.best)=="table" and type(stored.peers)=="table" then
+            local board=accountBoard(db,version)
+            board.peers[who.key]=nil
+            for id,record in pairs(stored.best) do
+                if type(record)=="table" and validRecord(id,record.score,record.grade,record.difficulty or "normal",version) then
+                    addBest(board.best,id,record,who)
+                end
+            end
+            for _,old in pairs(stored.peers) do
+                if type(old)=="table" and type(old.best)=="table" then
+                    local peer=identity(old.name,old.realm,old.class)
+                    if peer and not db.characters[peer.key] then addPeer(board.peers,peer,old.best,old.seen,version) end
+                end
+            end
+        end
+    end
+    lastPersonal,lastAccount,lastKey,lastClass=localDB,db,who.key,who.class
+    return db,who
+end
+
+local function progressDatabase()
+    return account() or database()
+end
+
+function Leaders.HasVictory(id)
+    return progressDatabase().wins[id]==true
+end
+
+function Leaders.RecordVictory(id)
+    if not R.ScenarioById[id] or Leaders.HasVictory(id) then return false end
+    progressDatabase().wins[id]=true
+    notify()
+    return true
+end
+
+function Leaders.VictoryCount()
+    local count,required=0,0
+    local wins=progressDatabase().wins
+    for _,spec in ipairs(R.Scenarios) do
+        if not spec.requiresVictories then
+            required=required+1
+            if wins[spec.id] then count=count+1 end
+        end
+    end
+    return count,required
+end
+
+function Leaders.UnlockFinale()
+    progressDatabase().finaleUnlocked=true
+end
+
+function R.CanStartScenario(id)
+    local spec=R.ScenarioById[id]
+    if not spec then return false end
+    if not spec.requiresVictories then return true end
+    if id=="finale" and progressDatabase().finaleUnlocked then return true end
+    local count,required=Leaders.VictoryCount()
+    return count==required
+end
+
 function Leaders.ClassColor(class)
     local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     if color then return {color.r,color.g,color.b} end
@@ -174,24 +270,31 @@ local function makeRow(who, records, id, mine)
         end
     end
     if best then
+        who=best.author or who
         return {name=who.name, realm=who.realm, class=who.class, mine=mine,
             mapId=map, score=best.score, grade=best.grade, total=total, difficulty=best.difficulty or "normal"}
     end
 end
 
 function Leaders.HasArchive()
-    local db = database()
-    return db.archive~=nil and (next(db.archive.best)~=nil or next(db.archive.peers)~=nil)
+    local db=account()
+    local archive=db and db.tables[1] or database().archive
+    return archive and (next(archive.best)~=nil or next(archive.peers)~=nil) or false
 end
 
 function Leaders.Rows(mapId, ratingVersion)
-    local db = ratingTable(ratingVersion==true and 1 or ratingVersion or R.RatingVersion)
+    local version=ratingVersion==true and 1 or ratingVersion or R.RatingVersion
+    local shared=account()
+    local db=shared and (shared.tables[version] or {best={},peers={}}) or ratingTable(version)
     if not db then return {} end
     local rows = {}
     local player = rosterIdentity("player") or {name="Вы",realm=""}
     rows[#rows+1] = makeRow(player,db.best,mapId,true)
+    local represented=shared and Leaders.AccountSharing and Leaders.AccountSharing.AppendRows(shared,db,version,mapId,rows)
     for key,who in pairs(db.peers) do
-        if key~=player.key then rows[#rows+1]=makeRow(who,who.best,mapId,false) end
+        if key~=player.key and not (shared and shared.characters[key]) and not (represented and represented[key]) then
+            rows[#rows+1]=makeRow(who,who.best,mapId,false)
+        end
     end
     table.sort(rows,function(a,b)
         if a.score~=b.score then return a.score>b.score end
@@ -241,33 +344,15 @@ local function decode(text)
     return kind,records,ratingVersion
 end
 
-local function trimPeers(peers)
-    local count, oldest, stamp = 0,nil,math.huge
-    for key,peer in pairs(peers) do
-        count=count+1
-        if not roster[key] and peer.seen<stamp then oldest,stamp=key,peer.seen end
-    end
-    if count>maxPeers and oldest then peers[oldest]=nil end
-end
-
 local function merge(who, records, ratingVersion)
     if not next(records) then return end
     local db = ratingTable(ratingVersion,true)
-    local peer = db.peers[who.key]
-    local changed = not peer or (who.class and peer.class~=who.class)
-    if not peer then
-        peer = {name=who.name,realm=who.realm,best={}}
-        db.peers[who.key]=peer
+    local stamp=time and time() or 0
+    local changed=addPeer(db.peers,who,records,stamp,ratingVersion)
+    local shared=account()
+    if shared and not shared.characters[who.key] then
+        changed=addPeer(accountBoard(shared,ratingVersion).peers,who,records,stamp,ratingVersion) or changed
     end
-    peer.class=who.class or peer.class
-    peer.seen=time and time() or 0
-    for id,record in pairs(records) do
-        if better(record,peer.best[id]) then
-            peer.best[id]=record
-            changed=true
-        end
-    end
-    trimPeers(db.peers)
     if changed then notify() end
 end
 
@@ -306,6 +391,18 @@ local function tick(_, elapsed)
             end
         end
     end
+    local sharing=Leaders.AccountSharing
+    if sharing and sharing.Pending() then
+        hasPending=true
+        if now>=nextSend then
+            local text=sharing.Next()
+            if text then
+                local ok,result=pcall(transport,prefix,text,channel)
+                if not ok or not (result==nil or result==true or result==0) then sharing.Retry(text) end
+                nextSend=now+1
+            end
+        end
+    end
     if waitingUntil and now>=waitingUntil then waitingUntil=nil; notify() end
     if not hasPending and not waitingUntil and (GetTime or not channel) then frame:SetScript("OnUpdate",nil) end
 end
@@ -323,6 +420,7 @@ end
 
 local function request(now)
     nextRequest=now+6
+    if Leaders.AccountSharing then Leaders.AccountSharing.Request() end
     waitingUntil=now+#ratingVersions+0.5
     for _,ratingVersion in ipairs(ratingVersions) do schedule("H",now,ratingVersion) end
     notify()
@@ -352,6 +450,7 @@ local function refreshGroup()
     roster,channel=members,route
     if group~=signature then
         signature,protocols,waitingUntil=group,newProtocols(),nil
+        if Leaders.AccountSharing then Leaders.AccountSharing.Reset() end
         if transport and route and #keys>0 then request(clock()) else notify() end
     end
 end
@@ -373,7 +472,12 @@ function Leaders.Record(mapId, score, grade, difficulty, ratingVersion)
     local record={score=score,grade=grade,difficulty=difficulty}
     if not better(record,best[mapId]) then return false end
     best[mapId]=record
-    if supportedRating(ratingVersion) and channel and transport then schedule("R",clock(),ratingVersion) end
+    local shared,who=account()
+    if shared then addBest(accountBoard(shared,ratingVersion).best,mapId,record,who) end
+    if supportedRating(ratingVersion) and channel and transport then
+        schedule("R",clock(),ratingVersion)
+        if Leaders.AccountSharing then Leaders.AccountSharing.Changed(ratingVersion) end
+    end
     notify()
     return true
 end
@@ -384,6 +488,10 @@ local function receive(tag, message, distribution, sender)
     local senderIdentity = identity(name or sender,realm)
     local who = senderIdentity and roster[senderIdentity.key]
     if not who then return end
+    if Leaders.AccountSharing and type(message)=="string" and message:sub(1,2)=="A1" then
+        Leaders.AccountSharing.Receive(who,message)
+        return
+    end
     local kind, records, ratingVersion = decode(message)
     if not kind then return end
     merge(who,records,ratingVersion)
@@ -408,6 +516,13 @@ local function registerTransport()
     if ok and (result==true or result==nil or result==0 or result==1) then transport=send end
 end
 
+-- Account sync shares the roster verification, send budget, score validator and row layout.
+function Leaders.InstallAccountSharing(create)
+    Leaders.AccountSharing=create({account=account,identity=identity,valid=validRecord,better=better,makeRow=makeRow,
+        versions=ratingVersions,maxMessage=maxMessage,maxPeers=maxPeers,clock=clock,notify=notify,
+        wake=function() frame:SetScript("OnUpdate",tick) end})
+end
+
 frame:RegisterEvent("CHAT_MSG_ADDON")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -424,6 +539,7 @@ frame:SetScript("OnEvent",function(_,event,...)
             registerTransport()
             signature=nil
         end
+        account()
         refreshGroup()
         if event=="PLAYER_LOGIN" and not channel then notify() end
     end

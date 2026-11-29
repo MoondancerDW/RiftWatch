@@ -150,7 +150,7 @@ function R.CheckResult(s)
     end
 end
 
-local dbVersion = 6
+local dbVersion = 7
 function R.CharacterKey()
     local name, realm
     if UnitFullName then name, realm = UnitFullName("player") end
@@ -164,24 +164,11 @@ function R.CharacterKey()
     return (name.."-"..realm:gsub("%s+","")):lower()
 end
 
-function R.SelectCharacterBattle(key)
-    local db=RiftWatchDB
-    if not key or type(db)~="table" or db.owner==key then return false end
-    if not db.owner then db.owner=key; return false end
-    db.characters=db.characters or {}
-    db.characters[db.owner]=R.state
-    db.owner, db.mission=key, db.characters[key]
-    db.characters[key]=nil
-    R.state=db.mission
-    return true
-end
-
 local function bind(s)
     s.difficulty = R.Difficulty(s).id
     R.state = s
     local db=type(RiftWatchDB)=="table" and RiftWatchDB or {}
     db.version, db.mission = dbVersion, s
-    db.owner=db.owner or R.CharacterKey()
     RiftWatchDB=db
 end
 
@@ -235,6 +222,7 @@ function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion)
     R.RefreshAura(s)
     R.Log(s, "Разместите три машины в зоне высадки.")
     bind(s)
+    RiftWatchDB.activeSlotOwner=nil
     if R.Collection and s.ratingVersion>=5 then R.Collection.PrepareBattle(s) end
     return s
 end
@@ -337,9 +325,66 @@ local function migrateScore(s)
     end
 end
 
-local function restoreCharacterRewards(key)
+local function restoreMission(s,version,formerOwner)
+    if type(s)~="table" or type(s.terrain)~="table" or #s.terrain~=64 or type(s.units)~="table"
+        or #s.units<3 or not s.phase or not R.ScenarioById[s.scenarioId or "defense"] then return end
+    if version==1 then migrateLosses(s) end
+    if version<3 then migrateRoster(s) end
+    if version<4 then updateFieldwork(s) end
+    if version<6 then migrateScore(s) end
+    recoverRuins(s)
+    if formerOwner and (s.phase=="won" or s.phase=="lost") then
+        s.resultOwner=s.resultOwner or formerOwner
+    end
+    return s
+end
+
+local function loadBattles()
+    local db=RiftWatchDB
+    if type(db)~="table" or type(db.version)~="number" or db.version<1 or db.version>dbVersion
+        or db.version~=math.floor(db.version) then return end
+    local current=restoreMission(db.mission,db.version,db.owner)
+    if db.owner then db.activeSlotOwner=db.owner end
+    if db.version<7 then
+        local owners={}
+        for owner in pairs(db.characters or {}) do owners[#owners+1]=owner end
+        table.sort(owners)
+        local backups={}
+        for _,owner in ipairs(owners) do
+            local old=restoreMission(db.characters[owner],db.version,owner)
+            if old then
+                if not current then current,db.activeSlotOwner=old,owner
+                else backups[#backups+1]={owner=owner,mission=old} end
+            end
+        end
+        if #backups>0 then db.legacyBattles=backups end
+        db.owner,db.characters=nil,nil
+    end
+    if current then bind(current)
+    elseif not db.deferredResults then RiftWatchDB=nil end
+end
+
+-- Extra simultaneous saves predating the shared board are kept in numbered slots.
+-- Swapping an unfinished board into a slot preserves it, even across a logout.
+function R.ResumeLegacyBattle(index)
+    local db=RiftWatchDB
+    local slots=db and db.legacyBattles
+    local entry=slots and slots[index]
+    if not entry then return false end
+    local current=R.state
+    if current and current.phase~="won" and current.phase~="lost" then
+        slots[index]={owner=db.activeSlotOwner,mission=current}
+    else
+        table.remove(slots,index)
+    end
+    db.activeSlotOwner=entry.owner
+    bind(entry.mission)
+    return true
+end
+
+local function restoreRewards(key)
     if not key and (UnitFullName or UnitName) then return false end
-    R.SelectCharacterBattle(key)
+    if key and R.FlushDeferredResults then R.FlushDeferredResults(key) end
     local s=R.state
     if s and R.Collection and (s.ratingVersion or 0)>=5 then R.Collection.PrepareBattle(s) end
     if s and R.RecordFinishedBattle then R.RecordFinishedBattle(s) end
@@ -352,33 +397,15 @@ end
 
 loader:SetScript("OnEvent", function(self, event, addon)
     if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then
-        if restoreCharacterRewards(R.CharacterKey()) then
+        if restoreRewards(R.CharacterKey()) then
             self:UnregisterEvent("PLAYER_LOGIN")
             self:UnregisterEvent("PLAYER_ENTERING_WORLD")
         end
         return
     end
     if addon ~= "RiftWatch" then return end
-    local db = RiftWatchDB
-    if type(db) == "table" and type(db.version)=="number" and db.version>=1 and db.version<=dbVersion and db.version==math.floor(db.version)
-        and type(db.mission) == "table" then
-        local s = db.mission
-        if s.terrain and #s.terrain == 64 and s.units and #s.units >= 3 and s.phase then
-            if db.version == 1 then migrateLosses(s) end
-            if R.ScenarioById[s.scenarioId or "defense"] then
-                if db.version < 3 then migrateRoster(s) end
-                if db.version < 4 then updateFieldwork(s) end
-                if db.version < 6 then migrateScore(s) end
-                recoverRuins(s)
-                bind(s)
-            else
-                RiftWatchDB = nil
-            end
-        elseif not db.characters then
-            RiftWatchDB=nil
-        end
-    end
-    restoreCharacterRewards(R.CharacterKey())
+    loadBattles()
+    restoreRewards(R.CharacterKey())
     self:RegisterEvent("PLAYER_ENTERING_WORLD")
     self:RegisterEvent("PLAYER_LOGIN")
     self:UnregisterEvent("ADDON_LOADED")
