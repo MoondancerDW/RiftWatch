@@ -25,6 +25,16 @@ local classic = {
     [180516]=0,[181062]=0,[181475]=0,[181573]=0,[181895]=2925,[182203]=2945,
 }
 
+-- On Zephras Isle some lore volumes use the Silver renderer. These world
+-- template IDs distinguish them from genuine plaques using the same material.
+-- Forever Guide object catalogue and Lorekeeper's Forever reader captures.
+local foreverLore={
+    [658836]=true,[658837]=true,[658838]=true,[658839]=true,[658840]=true,[658841]=true,
+    [671478]=true,[671479]=true,
+    [570207]=false,[617704]=false,[696295]=false,[696296]=false,[696297]=false,[696298]=false,
+    [696299]=false,[696392]=false,[696503]=false,[696504]=false,[696505]=false,
+}
+
 local frame=CreateFrame("Frame")
 local session, driving
 local pending={}
@@ -122,13 +132,13 @@ local function ready()
     -- Some reader surfaces release the interaction unit after BEGIN. Only reuse
     -- the GUID captured for this still-open session; any new non-book GUID wins.
     if not guid then id,guid=s.id,s.guid end
-    if not id or (s.guid and s.guid~=guid) or classic[id]==0 then stop(); return end
+    if not id or (s.guid and s.guid~=guid) or classic[id]==0 or foreverLore[id]==false then stop(); return end
     s.id,s.guid=id,guid
     local creator=ItemTextGetCreator and ItemTextGetCreator()
     if not accessible(creator) or (creator and creator~="") then stop(); return end
     local material=ItemTextGetMaterial and ItemTextGetMaterial()
     if not accessible(material) then stop(); return end
-    if not classic[id] and (material=="Stone" or material=="Bronze" or material=="Marble" or material=="Silver") then stop(); return end
+    if not classic[id] and not foreverLore[id] and (material=="Stone" or material=="Bronze" or material=="Marble" or material=="Silver") then stop(); return end
     local title=ItemTextGetItem and ItemTextGetItem()
     local text=ItemTextGetText and ItemTextGetText()
     local page=pageNumber()

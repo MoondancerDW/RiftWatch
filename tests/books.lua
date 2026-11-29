@@ -139,4 +139,11 @@ end
 assert(nextBtn); nextBtn:Click()
 assert(visibleText("Глава 2") and visibleText("Страница 2 / 3"))
 B.Hide(); assert(not RiftWatchBooksWindow:IsShown())
+-- Two actual Forever objects share the reader with signs, in opposite directions:
+-- a Zephras Isle lore volume uses Silver; a memorial and quest note use parchment.
+open(658838,"История Эльдре-Таласа",{"Первая часть"},"Silver"); close()
+assert(cash()==6)
+open(617704,"Окровавленная записка",{"Послание"},"Parchment"); close()
+open(570207,"Верховный маг Кадгар",{"Памятная надпись"},"Parchment"); close()
+assert(cash()==6)
 print("Static world book archive, reward, page capture and reader tests passed.")
