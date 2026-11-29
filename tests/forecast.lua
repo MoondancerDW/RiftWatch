@@ -91,4 +91,32 @@ insect.pos,z.specimenId=36,insect.id
 house(35)
 cells(R.PreviewBuildings(s,2,26),28,29,35)
 assert(not z.specimenDetonated and s.terrain[36]=="ground" and insect.hp==2 and z.damHP==1)
+-- A friendly under a support reticle is a selection click, so it must not
+-- warn for the house behind it. An actual enemy in that cell does warn.
+local field=assert(R.New(540,"battery","normal"))
+placed=0
+for p=1,64 do if placed<3 and field.deploy[p] and R.Deploy(field,placed+1,p) then placed=placed+1 end end
+assert(R.ConfirmDeployment(field))
+for _,u in ipairs(field.units) do u.pos=nil end
+for p=1,64 do field.terrain[p]="ground" end
+field.buildings,field.mountains,field.fire,field.smoke={[29]=2},{},{},{}
+field.terrain[29]="building"
+field.scenario.props={[26]=prop("gun",2)}
+field.units[1].pos,field.units[2].pos,field.units[3].pos=28,33,35
+if RiftWatchWindow:IsShown() then SlashCmdList.RIFTWATCH("") end
+SlashCmdList.RIFTWATCH("")
+local function hover(p)
+    local x,y=I.Center(p)
+    local sx,sy,w=MockBounds(I.scene,I.input)
+    MockCursorAt(I.input,sx+x*w/640,sy+y*w/640)
+end
+hover(26); I.input:Click("LeftButton")
+for _,f in ipairs(Frames) do
+    if f.caption and f.caption.text=="Орудие" and f.enabled then f:Click(); break end
+end
+hover(28)
+assert(not R.BoardView.cells[29].focus:IsShown() and field.scenario.shots==0)
+field.units[1].pos,field.units[4].pos=43,28
+hover(27); hover(28)
+assert(R.BoardView.cells[29].focus:IsShown() and field.scenario.shots==0)
 print("Collateral forecasts, mobile/linked structures and distinct enemy intent overlays pass.")

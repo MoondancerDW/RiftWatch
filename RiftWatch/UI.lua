@@ -594,6 +594,10 @@ local function tipline(text,c)
     if text and text~="" then GameTooltip:AddLine(R.DisplayText(text),c[1],c[2],c[3],true) end
 end
 
+local function switchesSupportSelection(s,p,occupant)
+    return occupant and occupant.team=="mech" or p~=U.supportFrom and R.ScenarioSupportReady(s,p)
+end
+
 showCell = function(p,c)
     local s = R.state
     if not s or U.playing or U.scrim:IsShown() then return end
@@ -669,7 +673,9 @@ showCell = function(p,c)
     elseif s.fire[p] then tipline("Клетка горит.",ember) end
     if s.smoke[p] then tipline("Дым глушит оружие.",muted) end
     if s.phase=="deploy" and s.deploy[p] and not occupant then tipline("Зона высадки.",mint) end
-    if U.mode=="support" and U.options[p] then
+    if U.mode=="support" and occupant and occupant.team=="mech" then
+        tipline("Щёлкните, чтобы выбрать боевую машину.",mint)
+    elseif U.mode=="support" and U.options[p] and not switchesSupportSelection(s,p,occupant) then
         local moving=U.supportFrom and U.supportOrder=="move"
         local hits=not moving and R.ScenarioSupportFootprint(s,p,U.supportFrom)
         if hits and hits[2] then
@@ -991,7 +997,10 @@ updateFocus=function(s,follow)
         if U.hover and not U.hoverRowId then
             if U.mode=="attack" and U.options[U.hover] then aim=U.hover
             elseif U.mode=="move" and hovered and hovered.team=="enemy" then aim=U.hover
-            elseif U.mode=="support" and (U.supportOrder~="move" or not U.supportFrom or (hovered and hovered.team=="enemy")) then aim=U.hover end
+            elseif U.mode=="support" then
+                if switchesSupportSelection(s,U.hover,hovered) then aim=nil
+                elseif U.supportOrder~="move" or not U.supportFrom or (hovered and hovered.team=="enemy") then aim=U.hover end
+            end
         end
         if aim then
             if U.mode=="support" then buildings=R.PreviewSupportBuildings(s,U.supportFrom,aim)
