@@ -157,8 +157,10 @@ function R.CharacterKey()
     if not name and UnitName then name, realm = UnitName("player") end
     if type(name)~="string" or name=="" or name==UNKNOWNOBJECT then return end
     if not realm or realm=="" then
-        realm = GetNormalizedRealmName and GetNormalizedRealmName() or GetRealmName and GetRealmName() or ""
+        realm = GetNormalizedRealmName and GetNormalizedRealmName()
+        if not realm or realm=="" then realm=GetRealmName and GetRealmName() end
     end
+    if type(realm)~="string" or realm=="" then return end
     return (name.."-"..realm:gsub("%s+","")):lower()
 end
 
@@ -233,6 +235,7 @@ function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion)
     R.RefreshAura(s)
     R.Log(s, "Разместите три машины в зоне высадки.")
     bind(s)
+    if R.Collection and s.ratingVersion>=5 then R.Collection.PrepareBattle(s) end
     return s
 end
 
@@ -334,7 +337,27 @@ local function migrateScore(s)
     end
 end
 
-loader:SetScript("OnEvent", function(self, _, addon)
+local function restoreCharacterRewards(key)
+    if not key and (UnitFullName or UnitName) then return false end
+    R.SelectCharacterBattle(key)
+    local s=R.state
+    if s and R.Collection and (s.ratingVersion or 0)>=5 then R.Collection.PrepareBattle(s) end
+    if s and R.RecordFinishedBattle then R.RecordFinishedBattle(s) end
+    if key and R.Collection then
+        local _,reason=R.Collection.Ready()
+        return reason~="not-ready"
+    end
+    return true
+end
+
+loader:SetScript("OnEvent", function(self, event, addon)
+    if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then
+        if restoreCharacterRewards(R.CharacterKey()) then
+            self:UnregisterEvent("PLAYER_LOGIN")
+            self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        end
+        return
+    end
     if addon ~= "RiftWatch" then return end
     local db = RiftWatchDB
     if type(db) == "table" and type(db.version)=="number" and db.version>=1 and db.version<=dbVersion and db.version==math.floor(db.version)
@@ -355,7 +378,8 @@ loader:SetScript("OnEvent", function(self, _, addon)
             RiftWatchDB=nil
         end
     end
-    R.SelectCharacterBattle(R.CharacterKey())
-    if R.state and R.RecordFinishedBattle then R.RecordFinishedBattle(R.state) end
+    restoreCharacterRewards(R.CharacterKey())
+    self:RegisterEvent("PLAYER_ENTERING_WORLD")
+    self:RegisterEvent("PLAYER_LOGIN")
     self:UnregisterEvent("ADDON_LOADED")
 end)

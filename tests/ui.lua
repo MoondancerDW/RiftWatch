@@ -574,6 +574,7 @@ do
         assert(visible(tasks),"objectives should be visible at deployment")
     end
     R.state.phase="won"; R.state.ruins[37]=true
+    R.state.pod={status="collected"}  -- A second task makes the five-row battle report overflow.
     SlashCmdList.RIFTWATCH(""); SlashCmdList.RIFTWATCH("")
     assert(not banner:IsShown())
     verifyReport(R.state)

@@ -74,7 +74,7 @@ local function checkRetreat(top,fast)
     R.Replay.SetFast(fast)
     button("Завершить ход"):Click()
     assert(field.phase=="won" and insect.removed and insect.hp==1 and not R.UnitAt(field,at))
-    assert(R.Score(field).rows[7].detail=="Уничтожено: 0/1")
+    assert(R.Score(field).rows[7].points==60 and R.Score(field).rows[7].detail:find("здоровье: 1",1,true))
     if not fast then
         assert(I.ordersLocked and texture:IsShown())
         for _=1,5 do MockTick(.065) end

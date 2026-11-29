@@ -739,7 +739,7 @@ local function hideDialog()
 end
 
 local leadersPerPage = 10
-local leaderRatingLabels = {[R.LegacyRatingVersion]="0.15",[R.ObjectiveRatingVersion]="0.17.2"}
+local leaderRatingLabels = {[R.LegacyRatingVersion]="0.15",[R.ObjectiveRatingVersion]="0.17.2",[R.ProtectionRatingVersion]="0.17.3"}
 local leaderStatuses = {
     solo="Вне группы. Доступны сохранённые рекорды.",
     syncing="Выполняется обмен рекордами с группой.",
@@ -794,7 +794,7 @@ local function redrawLeaders()
     put(m.archive.caption,m.archived and "Текущие" or "Архив")
     for version,b in pairs(m.ratings) do
         local active=m.version==version
-        put(b.caption,active and "Текущие" or "Рейтинг "..leaderRatingLabels[version])
+        put(b.caption,active and "Текущие" or leaderRatingLabels[version])
         styleButton(b,true,active)
     end
 end
@@ -1294,16 +1294,20 @@ local function buildLeaders(scrim)
     rect(m,0,0,868,520,seam); rect(m,1,1,866,518,panel,"BORDER"); rect(m,1,1,866,3,brass,"ARTWORK")
     put(inscribe(m,20,7,207,31,24,paper),"Лидеры")
     m.ratings={}
-    local function ratingButton(x,width,version)
-        m.ratings[version]=button(m,x,39,width,28,"Рейтинг "..leaderRatingLabels[version],function()
+    local function ratingButton(x,version)
+        m.ratings[version]=button(m,x,39,67,28,leaderRatingLabels[version],function()
             if m.version==version then m.version=nil else m.version=version end
             m.archived=false
             m.page=1
             redrawLeaders()
         end)
+        addTip(m.ratings[version],"Рейтинг "..leaderRatingLabels[version],function()
+            return m.version==version and "Вернуться к текущим рекордам." or "Открыть рекорды по этим правилам."
+        end)
     end
-    ratingButton(20,96,R.LegacyRatingVersion)
-    ratingButton(120,107,R.ObjectiveRatingVersion)
+    ratingButton(20,R.LegacyRatingVersion)
+    ratingButton(90,R.ObjectiveRatingVersion)
+    ratingButton(160,R.ProtectionRatingVersion)
     rect(m,244,22,1,440,seam,"ARTWORK"); rect(m,20,462,828,1,seam,"ARTWORK")
     m.maps={}; m.rows={}
     local function mapButton(id,name,y)

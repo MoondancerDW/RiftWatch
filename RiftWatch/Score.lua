@@ -3,8 +3,10 @@ local R = RiftWatch
 -- Change the rating only when the goals or scoring rules change.
 R.LegacyRatingVersion = 2
 R.ObjectiveRatingVersion = 3
-local protectionRatingVersion = 4
-R.RatingVersion = protectionRatingVersion
+R.ProtectionRatingVersion = 4
+local protectionRatingVersion = R.ProtectionRatingVersion
+local battleRatingVersion = 5
+R.RatingVersion = battleRatingVersion
 
 function R.ScoreRatingVersion(s)
     if not s then return R.RatingVersion end
@@ -30,6 +32,11 @@ local currentMedals = {normalS=980, heroicS=1100, heroicSS=1220}
 local gradeOrder = {SSS=7, SS=6, S=5, A=4, B=3, C=2, D=1}
 
 function R.ScoreMaximum(difficulty, ratingVersion)
+    if (ratingVersion or R.RatingVersion)==battleRatingVersion then
+        if difficulty=="normal" then return 1020 end
+        if difficulty=="heroic" then return 1210 end
+        return nil
+    end
     local maximum = previousLimits[difficulty]
     if not maximum or (ratingVersion or R.RatingVersion)<protectionRatingVersion then return maximum end
     return maximum+currentProtection[0]-previousProtection[0]-(difficulty=="heroic" and heroicProtectionBonus or 0)
@@ -56,6 +63,16 @@ local function commonGrade(total, heroicActive)
     return "D"
 end
 
+local function battleGrade(total)
+    if total>=1200 then return "SSS" end
+    if total>=1140 then return "SS" end
+    if total>=1000 then return "S" end
+    if total>=780 then return "A" end
+    if total>=650 then return "B" end
+    if total>=400 then return "C" end
+    return "D"
+end
+
 function R.ScoreRecordValid(total, grade, difficulty, ratingVersion)
     if difficulty~="normal" and difficulty~="heroic" then return false end
     ratingVersion=ratingVersion or R.RatingVersion
@@ -64,6 +81,7 @@ function R.ScoreRecordValid(total, grade, difficulty, ratingVersion)
     local medals=medalThresholds(ratingVersion)
     if type(total)~="number" or total~=total or total<0 or
         total>maximum or total~=math.floor(total) then return false end
+    if ratingVersion==battleRatingVersion then return grade==battleGrade(total) end
     if grade=="SSS" then return heroic and total==maximum end
     if grade=="SS" then return heroic and total>=medals.heroicSS and total<maximum end
     if grade=="S" then
@@ -78,7 +96,7 @@ function R.ScoreRecordValid(total, grade, difficulty, ratingVersion)
     return grade==commonGrade(total)
 end
 
-local function heroicParticipation(s)
+local function activeDefense(s)
     local jobs=s.objectives
     return jobs and ((jobs.divert or 0)>=1 or (jobs.squad or 0)>=2)
 end
@@ -110,6 +128,17 @@ end
 
 function R.ScoreGuide(ratingVersion)
     ratingVersion=ratingVersion or R.RatingVersion
+    if ratingVersion==battleRatingVersion then
+        return table.concat({
+            "Максимум на нормальной сложности — 1020 очков, на героической — 1210. Ранг определяется общим счётом на обеих сложностях.",
+            "Победа даёт 500 очков на нормале и 650 на героике. При поражении активная оборона приносит до 150 или 200 очков пропорционально продержанным ходам. Для этого сорвите атаку на квартал или повредите либо сдвиньте врагов двумя разными машинами.",
+            "За целый город начисляются 200 или 230 очков. При одной потере остаются 50 или 70. Две потери дают 0 очков за жителей.",
+            "Каждая уцелевшая машина даёт 50 очков. Сохранность машин приносит ещё до 100. Первые две единицы полученного урона стоят по 10 очков, каждая следующая — по 20. Ремонт не стирает полученный урон.",
+            "Состояние роя даёт до 70 очков на нормале и 80 на героике. Единственный уцелевший силитид с 1 здоровьем стоит 10 очков. В остальных случаях каждый выживший стоит 25, до нуля в этой строке. Защищаемый носитель и жуки в перекрытых разломах исключены из подсчёта.",
+            "Дополнительные поручения на счёт не влияют. Обязательные условия карты определяют победу.",
+            "C начинается с 400, B с 650, A с 780, S с 1000, SS с 1140 и SSS с 1200.",
+        },"\n\n")
+    end
     local updatedGoals=ratingVersion>=R.ObjectiveRatingVersion
     local newProtection=ratingVersion>=protectionRatingVersion
     local medals=medalThresholds(ratingVersion)
@@ -140,29 +169,69 @@ function R.ScoreGuide(ratingVersion)
     return table.concat(paragraphs,"\n\n")
 end
 
+local function battleScore(s, survivors, alive, lastHp, damage, approximate)
+    local heroic=s.difficulty=="heroic"
+    local difficulty=heroic and "heroic" or "normal"
+    local victoryMax=heroic and 650 or 500
+    local victory=s.phase=="won" and victoryMax or 0
+    local result=s.phase=="won" and "Победа" or "Поражение"
+    if s.phase=="lost" and activeDefense(s) and s.turns>1 then
+        local rounds=math.max(0,math.min(s.turn,s.turns)-1)
+        victory=math.floor((heroic and 200 or 150)*rounds/(s.turns-1))
+        if victory>0 then result=result..". За оборону +"..victory end
+    end
+    local losses=s.losses or 0
+    local cityMax=heroic and 230 or 200
+    local city=losses==0 and cityMax or losses==1 and (heroic and 70 or 50) or 0
+    local swarmMax=heroic and 80 or 70
+    local swarmCost=alive==1 and lastHp==1 and 10 or 25*alive
+    local swarmDetail="Осталось силитидов: "..alive
+    if alive==1 then swarmDetail=swarmDetail..", здоровье: "..lastHp end
+    local harm=10*math.min(2,damage)+20*math.max(0,damage-2)
+    local rows={
+        {label="Итог боя",points=victory,max=victoryMax,detail=result},
+        {label="Защита жителей",points=city,max=cityMax,detail="Потери: "..losses},
+        -- The report inserts the individual scenario and bonus objectives at these two positions.
+        {label="Цель миссии",points=0,max=0},
+        {label="Дополнительные задания",points=0,max=0},
+        {label="Машины в строю",points=50*survivors,max=150,detail="Сохранили боеспособность: "..survivors.."/3"},
+        {label="Сохранность машин",points=math.max(0,100-harm),max=100,detail="Получено урона: "..damage},
+        {label="Состояние роя",points=math.max(0,swarmMax-swarmCost),max=swarmMax,detail=swarmDetail},
+    }
+    local total=0
+    for _,row in ipairs(rows) do total=total+row.points end
+    local grade=battleGrade(total)
+    return {total=total,maxTotal=R.ScoreMaximum(difficulty,battleRatingVersion),difficulty=difficulty,
+        grade=grade,color=R.ScoreGradeColor(grade),rows=rows,approximate=approximate,ratingVersion=battleRatingVersion}
+end
+
 function R.Score(s)
     local stats = s.scoreStats
     local approximate = not stats or stats.approximate
     local damage = stats and stats.mechDamage or 0
     local survivors, killed, enemies = 0, 0, 0
+    local lastHp
     local protected = s.scenario and s.scenario.specimenId
     for _, unit in ipairs(s.units) do
         if unit.team=="mech" and unit.hp>0 and not unit.removed then
             survivors = survivors+1
         elseif unit.team=="enemy" and unit.id~=protected then
             enemies = enemies+1
-            if unit.hp<=0 then killed = killed+1 end
+            if unit.hp<=0 then killed = killed+1 else lastHp=unit.hp end
         end
     end
     local won = s.phase=="won"
     local heroic = s.difficulty=="heroic"
     local ratingVersion = R.ScoreRatingVersion(s)
+    if ratingVersion==battleRatingVersion then
+        return battleScore(s,survivors,enemies-killed,lastHp,damage,approximate)
+    end
     local current = ratingVersion>=R.LegacyRatingVersion
     local updatedGoals = ratingVersion>=R.ObjectiveRatingVersion
     local newProtection = ratingVersion>=protectionRatingVersion
     local protection = newProtection and currentProtection or previousProtection
     local medals = medalThresholds(ratingVersion)
-    local heroicActive = current and heroic and heroicParticipation(s)
+    local heroicActive = current and heroic and activeDefense(s)
     local losses = s.losses or 0
     local main, mainTotal = R.ScenarioObjectiveValue(s)
     local extras, extrasTotal = R.ObjectiveTally(s)
@@ -221,6 +290,14 @@ function R.Score(s)
         grade=grade,color=R.ScoreGradeColor(grade),rows=rows,approximate=approximate,ratingVersion=ratingVersion}
 end
 
+function R.CompletedContract(s)
+    if not s or s.phase~="won" or R.ScoreRatingVersion(s)<battleRatingVersion or not s.scoreStats or s.scoreStats.approximate then return false end
+    local main,mainTotal=R.ScenarioObjectiveValue(s)
+    local bonus,bonusTotal=R.ObjectiveTally(s)
+    -- A surviving but damaged hall earns only half of the finale's two objectives.
+    return mainTotal+bonusTotal>0 and main>=mainTotal and bonus>=bonusTotal
+end
+
 function R.RecordFinishedBattle(s)
     if not R.Leaders or not s or (s.phase~="won" and s.phase~="lost") then return end
     local map=s.scenarioId or "defense"
@@ -229,6 +306,7 @@ function R.RecordFinishedBattle(s)
         R.Leaders.RecordVictory(map)
         s.victoryRecorded=true
     end
+    if R.Collection and R.CompletedContract(s) then R.Collection.GrantBattle(s) end
     if s.leaderRecorded or not s.scoreStats or s.scoreStats.approximate then return end
     local score=R.Score(s)
     local changed=R.Leaders.Record(map,score.total,score.grade,score.difficulty,score.ratingVersion)

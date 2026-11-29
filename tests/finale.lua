@@ -181,5 +181,5 @@ end
 for variant=0,5 do assert(tested[variant]) end
 local prismatic=replay("heroic","finale",116,{50,36,45},{{43,35,21,20,30,27},
     {35,27,15,12,31,27},{34,26,21,37,15,13},{35,27,14,12,5,3}})
-assert(prismatic.grade=="SSS" and prismatic.total==1320 and prismatic.maxTotal==1320)
+assert(prismatic.grade=="SSS" and prismatic.total==1210 and prismatic.maxTotal==1210)
 print("Finale passed: 120 boards, six Normal wins, Heroic SSS, silk anchor preview/rewind, and both defeat conditions.")

@@ -42,15 +42,15 @@ for _,version in ipairs({2,3}) do
     assert(R.ScoreRecordValid(1230,"S","heroic",version) and not R.ScoreRecordValid(1230,"SS","heroic",version))
     assert(R.ScoreRecordValid(1306,"S","heroic",version) and R.ScoreRecordValid(1306,"SS","heroic",version))
 end
-assert(R.ScoreRecordValid(540,"B","heroic") and R.ScoreRecordValid(540,"C","heroic"))
-assert(not R.ScoreRecordValid(539,"B","heroic") and not R.ScoreRecordValid(540,"B","normal"))
-assert(R.ScoreRecordValid(980,"S","normal") and not R.ScoreRecordValid(979,"S","normal"))
-assert(R.ScoreRecordValid(1020,"S","normal") and not R.ScoreRecordValid(1021,"S","normal"))
-assert(R.ScoreRecordValid(1100,"S","heroic") and not R.ScoreRecordValid(1099,"S","heroic"))
-assert(R.ScoreRecordValid(1220,"SS","heroic") and not R.ScoreRecordValid(1219,"SS","heroic"))
-assert(R.ScoreRecordValid(1320,"SSS","heroic") and not R.ScoreRecordValid(1319,"SSS","heroic"))
-assert(not R.ScoreRecordValid(1320,"SS","heroic") and not R.ScoreRecordValid(1321,"SSS","heroic"))
-assert(not R.ScoreRecordValid(1360,"SSS","heroic") and not R.ScoreRecordValid(1320,"SSS","normal"))
+assert(R.ScoreRecordValid(540,"B","heroic",4) and R.ScoreRecordValid(540,"C","heroic",4))
+assert(not R.ScoreRecordValid(539,"B","heroic",4) and not R.ScoreRecordValid(540,"B","normal",4))
+assert(R.ScoreRecordValid(980,"S","normal",4) and not R.ScoreRecordValid(979,"S","normal",4))
+assert(R.ScoreRecordValid(1020,"S","normal",4) and not R.ScoreRecordValid(1021,"S","normal",4))
+assert(R.ScoreRecordValid(1100,"S","heroic",4) and not R.ScoreRecordValid(1099,"S","heroic",4))
+assert(R.ScoreRecordValid(1220,"SS","heroic",4) and not R.ScoreRecordValid(1219,"SS","heroic",4))
+assert(R.ScoreRecordValid(1320,"SSS","heroic",4) and not R.ScoreRecordValid(1319,"SSS","heroic",4))
+assert(not R.ScoreRecordValid(1320,"SS","heroic",4) and not R.ScoreRecordValid(1321,"SSS","heroic",4))
+assert(not R.ScoreRecordValid(1360,"SSS","heroic",4) and not R.ScoreRecordValid(1320,"SSS","normal",4))
 
 s.balanceVersion,s.difficulty,s.phase,s.main,s.extras=2,"normal","won",2,2
 s.scoreStats.mechDamage=2
@@ -91,7 +91,7 @@ assert(R.Score(s).rows[1].points==380)
 s.balanceVersion,s.phase=nil,"lost"
 assert(R.Score(s).rows[1].points==0,"In-progress battles keep their previous scoring")
 
-s.ratingVersion,s.phase,s.difficulty=R.RatingVersion,"won","normal"
+s.ratingVersion,s.phase,s.difficulty=R.ProtectionRatingVersion,"won","normal"
 s.losses,s.scoreStats.mechDamage=0,0
 s.main,s.mainTotal,s.extras,s.extrasTotal=0,0,1,1
 local bonusOnly=R.Score(s)
@@ -109,7 +109,7 @@ s.main,s.mainTotal=0,0
 assert(R.Score(s).rows[3].points==365 and R.Score(s).grade=="SSS")
 s.phase="lost"
 assert(R.Score(s).rows[3].points==0)
-local guide=R.ScoreGuide()
+local guide=R.ScoreGuide(4)
 assert(guide:find("пропорционально",1,true) and guide:find("1020",1,true) and guide:find("1320",1,true))
 assert(guide:find("200",1,true) and guide:find("50",1,true))
 for _,version in ipairs({1,2,3}) do
@@ -151,6 +151,74 @@ assert(R.Score(s).total==1360 and R.Score(s).grade=="SSS")
 s.losses=2
 assert(R.Score(s).rows[2].points==70 and R.Score(s).rows[2].max==240)
 
+-- Shared v5 thresholds, damage tolerance, and independent optional contracts.
+s.ratingVersion,s.phase,s.losses=5,"won",0
+s.scoreStats,s.main,s.mainTotal,s.extras,s.extrasTotal={mechDamage=0},2,2,1,1
+assert(R.RatingVersion==5 and R.CompletedContract(s))
+assert(R.ScoreGuide():find("1210",1,true) and R.ScoreGuide():find("780",1,true))
+for _,mode in ipairs({"normal","heroic"}) do
+    local hard=mode=="heroic"
+    s.difficulty=mode
+    local cap=hard and 1210 or 1020
+    for _,situation in ipairs({
+        {0,0,0}, {0,1,10}, {1,0,10}, {1,1,20}, {2,1,30}, {3,0,40}, {0,2,25},
+    }) do
+        s.scoreStats.mechDamage,s.units[4].hp=situation[1],situation[2]
+        s.units[4].removed=true   -- the last living insect retreated during settlement
+        local result=R.Score(s)
+        assert(result.total==cap-situation[3] and result.maxTotal==cap)
+        assert(R.ScoreRecordValid(result.total,result.grade,mode))
+    end
+    s.scoreStats.mechDamage,s.units[4].hp,s.units[5].hp=0,1,1
+    assert(R.Score(s).total==cap-50)
+    s.units[4].hp,s.units[5].hp=0,0
+    s.scoreStats.mechDamage=24
+    assert(R.Score(s).rows[6].points==0)
+    s.scoreStats.mechDamage=0
+    s.main,s.extras=0,0
+    assert(R.Score(s).total==cap and not R.CompletedContract(s))
+    s.main,s.extras=2,1
+    for lost=0,2 do
+        s.losses=lost
+        local wanted=(hard and {230,70,0} or {200,50,0})[lost+1]
+        assert(R.Score(s).rows[2].points==wanted)
+    end
+    s.losses,s.phase,s.turns,s.objectives=0,"lost",4,{divert=1}
+    for turn=1,4 do
+        s.turn=turn
+        assert(R.Score(s).rows[1].points==math.floor((hard and 200 or 150)*(turn-1)/3))
+    end
+    s.objectives={}
+    assert(R.Score(s).rows[1].points==0 and not R.CompletedContract(s))
+    s.phase="won"
+end
+for _,band in ipairs({{0,"D"},{400,"C"},{650,"B"},{780,"A"},{1000,"S"},{1140,"SS"},{1200,"SSS"}}) do
+    assert(R.ScoreRecordValid(band[1],band[2],"heroic"))
+    assert(not R.ScoreRecordValid(band[1]-1,band[2],"heroic"))
+end
+assert(R.ScoreRecordValid(1200,"SSS","heroic") and not R.ScoreRecordValid(1190,"SSS","heroic"))
+assert(not R.ScoreRecordValid(1200,"SS","heroic") and not R.ScoreRecordValid(1000,"A","normal"))
+assert(not R.ScoreRecordValid(1211,"SSS","heroic") and not R.ScoreRecordValid(1021,"S","normal"))
+s.scenarioId="finale"
+s.main,s.mainTotal,s.extras,s.extrasTotal=1,2,0,0
+assert(not R.CompletedContract(s))
+s.main=2
+assert(R.CompletedContract(s))
+s.main,s.mainTotal=0,0
+assert(not R.CompletedContract(s))
+s.extras,s.extrasTotal=1,1
+assert(R.CompletedContract(s))
+s.leaderRecorded=true
+local grantCalls=0
+R.Leaders={}
+R.Collection={GrantBattle=function(state) assert(state==s);grantCalls=grantCalls+1 end}
+R.RecordFinishedBattle(s)
+assert(grantCalls==1,"a completed contract must retry pending settlement even after the score was recorded")
+s.ratingVersion=4
+R.RecordFinishedBattle(s)
+assert(grantCalls==1,"archived battles cannot grant pulls")
+R.Collection=nil
+
 local victories=0
 R.Leaders={RecordVictory=function(map) assert(map=="defense"); victories=victories+1 end}
 R.RecordFinishedBattle({phase="won",leaderRecorded=true})
@@ -184,7 +252,7 @@ local function battleAfterLosses(n,difficulty)
         game.Hit(field,p,1)
         assert(field.losses==p)
         assert(field.phase==(p<3 and "player" or "lost"))
-        assert(game.Score(field).rows[2].points==cityPoints[p])
+        assert(game.Score(field).rows[2].points==(difficulty=="heroic" and p==1 and 70 or cityPoints[p]))
     end
     return field
 end

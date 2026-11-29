@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: RiftWatch - Дозор Разлома
 ## Notes: Тактическая оборона поселения. Открыть командой /rift.
-## Version: 0.17.4
+## Version: 0.18.0
 ## SavedVariables: RiftWatchDB, RiftWatchOnboardingDB, RiftWatchSoundEnabled, RiftWatchMinimapAngle, RiftWatchFastForward
-## SavedVariablesPerCharacter: RiftWatchLeaderDB
+## SavedVariablesPerCharacter: RiftWatchLeaderDB, RiftWatchCollectionDB, RiftWatchTradeDB
 ## IconTexture: Interface\Icons\INV_Gizmo_02
 Core.lua
 Scenarios.lua
@@ -11,6 +11,9 @@ Boss.lua
 Objectives.lua
 Score.lua
 Leaders.lua
+Collection.lua
+WorldRewards.lua
+CardTrade.lua
 Mission.lua
 Battle.lua
 Encounter.lua
