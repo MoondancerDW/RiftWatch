@@ -326,38 +326,47 @@ function R.BeginTurn(s)
     if not s.resetUsed then R.Checkpoint(s) end
 end
 
-local function emergence(s)
-    local delayed = {}
-    for _, p in ipairs(s.spawns) do
-        local blocker = R.UnitAt(s, p)
-        local crew=R.ScenarioSupportProp(s,p)
-        if crew then
-            delayed[#delayed+1]=p
-            s.blocked=s.blocked+1
-            R.Log(s,"Расчёт удерживает выход роя.")
-            R.ScenarioHit(s,p,1)
-            if R.Record then R.Record(s,{kind="impact",pos=p,style="blockedExit"}) end
-        elseif not canEmerge(s, p) then
-            s.queued[p] = nil
-            if s.queuedElites then s.queuedElites[p]=nil end
-        elseif blocker then
-            delayed[#delayed+1] = p
-            s.blocked = s.blocked + 1
-            R.Log(s, R.Names[blocker.kind] .. " блокирует выход роя.")
-            R.DamageUnit(s, blocker, 1)
-            if R.Record then R.Record(s, {kind="impact", id=blocker.id, pos=p, style="blockedExit"}) end
-        else
-            local kind = s.queued[p]
-            s.queued[p] = nil
-            local elite=s.queuedElites and s.queuedElites[p]
-            if s.queuedElites then s.queuedElites[p]=nil end
-            local u = R.AddUnit(s, kind, p, "enemy",elite)
-            R.RefreshAura(s)
-            if R.Record then R.Record(s, {kind="emerge", id=u.id, pos=p}) end
-            R.Land(s, u, true)
-        end
+local function consumeWarning(s,p)
+    local kind,elite=s.queued[p],s.queuedElites and s.queuedElites[p]
+    s.queued[p]=nil
+    if s.queuedElites then s.queuedElites[p]=nil end
+    for i,position in ipairs(s.spawns) do
+        if position==p then table.remove(s.spawns,i); break end
     end
-    s.spawns = delayed
+    return kind,elite
+end
+
+local function emergeAt(s,p)
+    local blocker = R.UnitAt(s,p)
+    local crew = R.ScenarioSupportProp(s,p)
+    if crew then
+        s.blocked=s.blocked+1
+        R.Log(s,"Расчёт удерживает выход роя.")
+        R.ScenarioHit(s,p,1)
+        if R.Record then R.Record(s,{kind="impact",pos=p,style="blockedExit"}) end
+    elseif not canEmerge(s,p) then
+        consumeWarning(s,p)
+    elseif blocker then
+        s.blocked=s.blocked+1
+        R.Log(s,R.Names[blocker.kind].." блокирует выход роя.")
+        R.DamageUnit(s,blocker,1)
+        if R.Record then R.Record(s,{kind="impact",id=blocker.id,pos=p,style="blockedExit"}) end
+    else
+        local kind,elite=consumeWarning(s,p)
+        local u=R.AddUnit(s,kind,p,"enemy",elite)
+        R.RefreshAura(s)
+        if R.Record then R.Record(s,{kind="emerge",id=u.id,pos=p}) end
+        R.Land(s,u,true)
+    end
+end
+
+local function emergence(s)
+    -- An explosion can close a fissure while another fissure is resolving.
+    -- Walk the promised order and check the live queue before each emergence.
+    for _,p in ipairs({unpack(s.spawns)}) do
+        if s.queued[p] then emergeAt(s,p) end
+        if s.phase=="lost" then break end
+    end
 end
 
 local attacks = {firefly="spit", hornet="sting"}
@@ -431,6 +440,17 @@ function R.EndTurn(s)
                 s.defeatReason="Прядильщица пережила последний ход."
             end
         end
+        local retreating={}
+        if survived then
+            for _,enemy in ipairs(s.units) do
+                if enemy.team=="enemy" and enemy.hp>0 and enemy.pos and not enemy.removed then
+                    retreating[#retreating+1]=enemy.id
+                end
+            end
+            if #retreating>0 then
+                if R.Record then R.Record(s,{kind="retreat",units=retreating}) end
+            end
+        end
         s.phase = survived and "won" or "lost"
         s.checkpoint, s.spawns, s.queued = nil, {}, {}
         if s.queuedElites then s.queuedElites={} end
@@ -440,9 +460,7 @@ function R.EndTurn(s)
             R.Log(s,s.defeatReason or "Все три машины выведены из строя. Отряд эвакуирован.")
         else
             R.Log(s, "Рой отступил. Поселение удержано.")
-            for _, enemy in ipairs(s.units) do
-                if enemy.team == "enemy" and enemy.hp > 0 then enemy.removed = true end
-            end
+            for _,id in ipairs(retreating) do s.units[id].removed=true end
             if s.reputation > 0 then R.Log(s, "Награда за цель: репутация +" .. s.reputation .. ".") end
             if s.pod and s.pod.status == "field" then
                 s.pod.status = "missed"

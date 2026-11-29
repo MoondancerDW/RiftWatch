@@ -201,6 +201,7 @@ local function describeBeat(frame)
     local e=frame.event
     if e.kind=="rewind" then return "Перемотка","Поле возвращается к началу хода." end
     if e.kind=="arrival" then return "Высадка","Выберите позиции отряда на новом поле." end
+    if e.kind=="retreat" then return "Рой отступает","Уцелевшие силитиды покидают поле боя." end
     local actor=e.id and (unitNamed(frame.after,"id",e.id) or unitNamed(frame.before,"id",e.id))
     local name=actor and R.UnitName(actor) or "Цель"
     if not actor and e.kind=="strike" and e.from then
@@ -250,6 +251,15 @@ local function describeBeat(frame)
         return "Затопление","Вода идёт по руслу."
     elseif e.kind=="collision" then
         return "Столкновение",name.." с "..posName(e.from).." врезается в преграду на "..cell.."."
+    elseif e.kind=="impact" then
+        if e.style=="drown" then return "Утопление",name.." тонет на "..cell.."." end
+        if e.style=="fall" then return "Падение",name.." падает в пропасть на "..cell.."." end
+        if e.style=="water" then return "Прилив","Вода накрывает клетку "..cell.."." end
+        if e.style=="auraLost" then return "Аура рассеялась",name.." на "..cell.." погибает без усиления вестника." end
+        if e.style=="fireTick" and actor then
+            local alive=frame.after.units[e.id].hp>0
+            return "Урон от огня",name.." на "..cell..(alive and " получает 1 урон." or " погибает от огня.")
+        end
     end
     local before,after=frame.before,frame.after
     local last=after.log[#after.log]

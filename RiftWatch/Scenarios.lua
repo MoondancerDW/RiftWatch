@@ -204,7 +204,7 @@ local function flood(s,p)
     end
     if s.pod and s.pod.status=="field" and s.pod.pos==p then s.pod.status="destroyed" end
     local unit=R.UnitAt(s,p)
-    if unit then R.Land(s,unit) end
+    if unit then R.Land(s,unit,nil,true) end
     return true
 end
 

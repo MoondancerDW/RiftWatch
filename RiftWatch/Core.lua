@@ -121,17 +121,21 @@ end
 function R.RefreshAura(s)
     local active = false
     for _, u in ipairs(s.units) do
-        if u.kind == "psion" and u.hp > 0 then active = true end
+        if u.kind == "psion" and u.hp > 0 and not u.removed then active = true end
     end
     for _, u in ipairs(s.units) do
-        if u.hp > 0 and u.team == "enemy" and u.kind ~= "psion" and u.kind ~= "boss" and active ~= (u.boosted == true) then
+        if u.hp > 0 and not u.removed and u.team == "enemy" and u.kind ~= "psion" and u.kind ~= "boss" and active ~= (u.boosted == true) then
             local change = active and 1 or -1
             u.boosted = active
             u.maxHp = u.maxHp + change
             u.hp = math.max(0, u.hp + change)
             if u.hp == 0 then
-                u.intent, u.webId = nil, nil
-                R.Log(s, R.Names[u.kind] .. " погибает с исчезновением усиления.")
+                u.intent, u.burning, u.webId, u.webPos = nil, nil, nil, nil
+                local cell=u.pos and string.char(65+(u.pos-1)%8)..(math.floor((u.pos-1)/8)+1).." — " or ""
+                R.Log(s, cell .. R.UnitName(u) .. " погибает без ауры вестника.")
+                if u.pos and R.Record and not s.previewLines then
+                    R.Record(s, {kind="impact", id=u.id, pos=u.pos, style="auraLost"})
+                end
                 if R.ScenarioDeath then R.ScenarioDeath(s, u) end
             end
         end

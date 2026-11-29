@@ -205,7 +205,7 @@ for _,seed in ipairs({1,2}) do
             assert(src.objective:IsShown() and tail.objective:IsShown() and not engine:IsShown() and not wagon:IsShown())
         end
     end
-    assert(table.concat(order,",")=="strike,train,train,emerge","train must roll between strikes and reinforcements")
+    assert(table.concat(order,",")=="strike,train,train,emerge,retreat","train must roll between strikes and reinforcements")
 end
 for _,id in ipairs({"beacons","battery"}) do
     local field=R.New(2,id)

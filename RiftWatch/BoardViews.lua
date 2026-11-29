@@ -150,7 +150,9 @@ function B.Build(scene)
         c.life=label(frame,x,y+14,36,12,9,mint)
         B.cells[p]=c
     end
-    B.mover=icon(frame,"OVERLAY",2,0,0,40)
+    B.mover=icon(frame,"ARTWORK",6,0,0,40)
+    B.moverLife=label(frame,0,0,36,12,9,mint)
+    B.moverLife:Hide()
     B.flash=rect(frame,"OVERLAY",1,0,0,10,10,gold); B.flash:Hide()
     frame:Hide()
 end
@@ -158,6 +160,7 @@ end
 local colors={water={.14,.33,.42},chasm={.1,.11,.16},ice={.57,.73,.77},sand={.54,.46,.29},
     ground={.24,.31,.25},alternate={.265,.332,.26},snow={.47,.57,.58},
     reach={.19,.39,.32},attack={.44,.36,.20},danger={.42,.23,.19},flood={.22,.41,.44}}
+local lingeringDeath={drown=true,fall=true,auraLost=true,fireTick=true}
 
 local function unitModel(u)
     if not u then return end
@@ -310,7 +313,8 @@ end
 function B.ClearAnimation()
     if not B.frame then return end
     if B.concealed then B.concealed:Show(); B.concealed=nil end
-    B.mover:Hide(); B.flash:Hide()
+    if B.concealedLife then B.concealedLife:Show(); B.concealedLife=nil end
+    B.mover:Hide(); B.mover:SetAlpha(1); B.moverLife:Hide(); B.flash:Hide()
     B.frame:SetAlpha(1)
     B.beat=nil
 end
@@ -320,7 +324,7 @@ local function movingPiece(frame)
     if e.kind=="move" or e.kind=="push" then
         -- A lethal hit removes the insect from UnitAt before the recorded push.
         local u=view.units[e.id]
-        if u and u.pos==e.from then return unitModel(u), R.UnitAt(view,e.from)==u end
+        if u and u.pos==e.from then return unitModel(u), R.UnitAt(view,e.from)==u,u end
     elseif view.scenario and view.scenario.props[e.from] then
         local _,_,marker=R.ScenarioMarker(view,e.from)
         return I.ObjectSprite(view,e.from,marker), true
@@ -347,14 +351,21 @@ function B.Animate(frame,t)
         local ax,ay=B.Center(path[i])
         local bx,by=B.Center(path[i+1])
         local f=progress-i+1
-        local model,drawn=movingPiece(frame)
+        local model,drawn,unit=movingPiece(frame)
         if model then
             local source=B.cells[e.from]
             if drawn and source.slot==model then
                 B.concealed=source.art;source.art:Hide()
             end
-            anchor(B.mover,B.frame,ax+(bx-ax)*f,ay+(by-ay)*f,40,40)
+            local mx,my=ax+(bx-ax)*f,ay+(by-ay)*f
+            anchor(B.mover,B.frame,mx,my,40,40)
             sprite(B.mover,model)
+            if drawn and unit and unit.hp>0 and unit.hp<unit.maxHp then
+                B.concealedLife=source.life;source.life:Hide()
+                anchor(B.moverLife,B.frame,mx,my+14,36,12)
+                B.moverLife:SetText(unit.hp.."/"..unit.maxHp)
+                B.moverLife:Show()
+            end
         end
         return
     elseif e.kind=="crystalFall" then
@@ -363,6 +374,13 @@ function B.Animate(frame,t)
         anchor(B.mover,B.frame,x,y-65*(1-t)*(1-t),36,36)
         sprite(B.mover,t<.68 and 104 or t<.83 and 107 or t<.93 and 109 or 111)
         return
+    elseif e.kind=="impact" and e.id and lingeringDeath[e.style] then
+        local before,after=frame.before.units[e.id],frame.after.units[e.id]
+        if before and before.team=="enemy" and before.pos==p and after and after.hp<=0 then
+            anchor(B.mover,B.frame,x,y,40,40)
+            sprite(B.mover,unitModel(before))
+            B.mover:SetAlpha(1-R.Replay.Movement(t))
+        end
     elseif e.kind=="strike" and e.from and e.to then
         local ax,ay=B.Center(e.from)
         x,y=ax+(x-ax)*t,ay+(y-ay)*t

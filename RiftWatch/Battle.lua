@@ -118,17 +118,24 @@ local function applySurface(s, u)
     end
 end
 
-function R.Land(s, u, entered)
-    if s.terrain[u.pos] == "chasm" and not u.flying then
-        report(s, coord(u.pos) .. " — падение в пропасть.")
+function R.Land(s, u, entered, terrainAnimated)
+    local terrain = s.terrain[u.pos]
+    local fall = terrain == "chasm" and not u.flying
+    local drown = terrain == "water" and u.team == "enemy" and not u.flying
+    if fall or drown then
+        if u.hp <= 0 then
+            if fall then u.removed = true end
+            return
+        end
+        report(s, coord(u.pos) .. (fall and " — падение в пропасть." or " — противник тонет."))
         R.DamageUnit(s, u, u.hp)
-        u.removed = true
-    elseif s.terrain[u.pos] == "water" and u.team == "enemy" and not u.flying then
-        if u.hp > 0 then report(s, coord(u.pos) .. " — противник тонет.") end
-        R.DamageUnit(s, u, u.hp)
-    else
-        applySurface(s, u)
+        if fall then u.removed = true end
+        if R.Record and not s.previewLines and not terrainAnimated then
+            R.Record(s, {kind="impact", id=u.id, pos=u.pos, style=fall and "fall" or "drown"})
+        end
+        return true
     end
+    applySurface(s, u)
     local pod = s.pod
     if u.hp > 0 and pod and pod.status == "field" and pod.pos == u.pos then
         if u.team == "mech" then
@@ -328,8 +335,8 @@ function R.Hit(s, pos, amount, pushDir, sharedImpact, impactStyle)
         end
     end
     local customReplay=hitTerrain(s,pos,amount)
-    if u and u.pos == pos then R.Land(s, u) end
-    if R.Record and not customReplay and not sharedImpact and not s.previewLines and not (pushDir and u) then
+    local landedLethally=u and u.pos==pos and R.Land(s,u)
+    if R.Record and not customReplay and not landedLethally and not sharedImpact and not s.previewLines and not (pushDir and u) then
         R.Record(s, {kind="impact", id=u and u.id, pos=pos, style=impactStyle})
     end
     if pushDir and not u then R.ScenarioPushSupport(s,pos,pushDir) end

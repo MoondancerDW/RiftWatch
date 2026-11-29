@@ -653,7 +653,12 @@ local function concealUnit(view,u)
     if u.burning and not view.fire[u.pos] and not view.smoke[u.pos] then conceal(cell.status) end
 end
 
+local retreatTextures={}
 function I.ClearAnimation()
+    for texture,alpha in pairs(retreatTextures) do
+        texture:SetAlpha(alpha)
+        retreatTextures[texture]=nil
+    end
     if I.isTop then R.BoardView.ClearAnimation() end
     if not stage or not stage.frame then return end
     if camera.effectX then
@@ -724,7 +729,7 @@ local function beginFrame(frame)
                 if model==impactModel(new,e.pos) then conceal(region) end
             end
         end
-    else
+    elseif e.kind~="repair" then
         display=(e.kind=="move" or e.kind=="push") and old or new
         u=e.id and (display.units[e.id] or old.units[e.id] or new.units[e.id])
     end
@@ -1226,6 +1231,19 @@ local function damCollapse(e,t)
 end
 
 function I.Animate(frame,progress)
+    if frame and frame.event and frame.event.kind=="retreat" then
+        local cells=I.isTop and R.BoardView.cells or I.cells
+        local opacity=1-smooth(clamp(progress))
+        for _,id in ipairs(frame.event.units) do
+            local u=frame.after.units[id]
+            local cell=cells[u.pos]
+            local texture=I.isTop and cell.art or cell.unit
+            local alpha=I.isTop and (u.acted and .62 or 1) or (texture.riftAlpha or 1)
+            retreatTextures[texture]=alpha
+            texture:SetAlpha(alpha*opacity)
+        end
+        return
+    end
     if I.isTop then return R.BoardView.Animate(frame,progress) end
     if not stage or not frame or not frame.event then return end
     if stage.frame~=frame then beginFrame(frame) end
