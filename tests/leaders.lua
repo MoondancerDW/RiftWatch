@@ -66,6 +66,7 @@ end
 dofile("RiftWatch/Leaders.lua")
 local L=RiftWatch.Leaders
 local oldVersion=RiftWatch.LegacyRatingVersion
+local objectiveVersion=RiftWatch.ObjectiveRatingVersion
 local function legacyRows(map) return L.Rows(map,oldVersion) end
 local function legacyRecord(map,score,grade,difficulty)
     return L.Record(map,score,grade,difficulty,oldVersion)
@@ -96,6 +97,9 @@ assert(L.Record("defense",945,"S","normal",1) and L.Rows("defense",true)[1].scor
 assert(not L.Record("defense",945,"S","normal"))
 RiftWatchLeaderDB=nil
 assert(L.Status()=="solo" and not L.Sync() and #L.Rows()==0)
+RiftWatchLeaderDB.ratingTables[objectiveVersion]={best={mines={score=1360,grade="SSS",difficulty="heroic"}},peers={}}
+local previousRating=RiftWatchLeaderDB.ratingTables[objectiveVersion]
+assert(L.Rows("mines",objectiveVersion)[1].score==1360 and #L.Rows()==0)
 assert(legacyRecord("defense",900,"A"))
 assert(legacyRecord("convoy",970,"A") and legacyRecord("convoy",970,"S"))
 assert(not legacyRecord("convoy",917,"A") and not legacyRecord("convoy",970,"S"))
@@ -161,7 +165,7 @@ nextResult=3
 assert(legacyRecord("tide",500,"C") and L.Sync() and L.Sync())
 step(1)
 assert(#packets==3 and packets[3][1]=="3H:defense,900,A,n;convoy,970,S,n;tide,500,C,n")
-step(2)
+step(3)
 assert(#packets==4 and packets[4][1]==packets[3][1])
 step(2)
 assert(#packets==4)
@@ -223,14 +227,28 @@ step(5)
 local _,mapCount=packets[#packets][1]:gsub(",", "")
 assert(mapCount==3*#RiftWatch.Scenarios,"whole heroic leaderboard packet should fit")
 assert(#L.Rows()==0,"0.15 wire packets must stay in the compatible leaderboard")
-assert(L.Record("convoy",968,"S","normal"))
-assert(L.Rows("convoy")[1].score==968 and legacyRows("convoy")[1].score==1360)
-assert(RiftWatchLeaderDB.best.convoy.score==1360 and RiftWatchLeaderDB.ratingTables[RiftWatch.RatingVersion].best.convoy.score==968)
+assert(L.Record("convoy",988,"S","normal"))
+assert(L.Rows("convoy")[1].score==988 and legacyRows("convoy")[1].score==1360)
+assert(RiftWatchLeaderDB.best.convoy.score==1360 and RiftWatchLeaderDB.ratingTables[RiftWatch.RatingVersion].best.convoy.score==988)
 local currentVersion="V"..RiftWatch.RatingVersion
 local currentCount=#currentPackets
 receive("Liris-OtherRealm",currentVersion.."H:beacons,880,A,n")
 receive("Liris-OtherRealm","V896R:beacons,990,S,n")
 assert(L.Rows("beacons")[1].score==880 and legacyRows("beacons")[2].score==540)
 step(4)
-assert(#currentPackets==currentCount+1 and currentPackets[#currentPackets][1]==currentVersion.."R:convoy,968,S,n")
+assert(#currentPackets==currentCount+1 and currentPackets[#currentPackets][1]==currentVersion.."R:convoy,988,S,n")
+
+-- Clients from 0.17.2 still use V3 and their own score ranges.
+assert(RiftWatchLeaderDB.ratingTables[objectiveVersion]==previousRating)
+receive("Liris-OtherRealm","V3H:convoy,970,S,n;beacons,1360,SSS,h")
+receive("Liris-OtherRealm",currentVersion.."R:beacons,1360,SSS,h")
+receive("Liris-OtherRealm","V3R:defense,1020,S,n")
+assert(L.Rows("convoy",objectiveVersion)[1].score==970 and L.Rows("convoy")[1].score==988)
+assert(L.Rows("beacons",objectiveVersion)[1].score==1360 and L.Rows("beacons")[1].score==880)
+assert(#L.Rows("defense",objectiveVersion)==0 and #L.Rows("mines")==0)
+step(4)
+assert(currentPackets[#currentPackets][1]=="V3R:mines,1360,SSS,h")
+assert(L.Record("mines",1320,"SSS","heroic") and L.Rows("mines")[1].score==1320)
+assert(not L.Record("mines",1360,"SSS","heroic"))
+assert(L.Rows("mines",objectiveVersion)[1].score==1360)
 print("Leader sharing passed: migration, victory gate, mixed modes, score bands, sort, class, scopes, retries, no relaying.")

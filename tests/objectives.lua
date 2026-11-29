@@ -138,7 +138,7 @@ for _,spec in ipairs(R.Scenarios) do
         local kinds={}
         for seed=1,80 do
             local field=assert(R.New(seed,spec.id,difficulty))
-            assert(field.ratingVersion==3 and R.UsesOriginalObjectives(field))
+            assert(field.ratingVersion==R.RatingVersion and R.UsesOriginalObjectives(field))
             local report=R.ObjectiveReport(field)
             assert(#report==scenarioCounts[spec.id]+(regular[spec.id] and 1 or 0),spec.id)
             local completed,total=R.ObjectiveTally(field)

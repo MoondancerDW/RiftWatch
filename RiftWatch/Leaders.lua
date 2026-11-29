@@ -13,7 +13,7 @@ local classColors = {
 }
 local defaultColor = {0.89,0.91,0.94}
 local frame = CreateFrame("Frame", "RiftWatchLeadersEvents")
-local ratingVersions = {R.LegacyRatingVersion, R.RatingVersion}
+local ratingVersions = {R.LegacyRatingVersion, R.RatingVersion, R.ObjectiveRatingVersion}
 local function newProtocols()
     local states={}
     for _,version in ipairs(ratingVersions) do
@@ -86,7 +86,7 @@ local function ratingTable(ratingVersion, create)
 end
 
 local function supportedRating(version)
-    return version==R.LegacyRatingVersion or version==R.RatingVersion
+    return version==R.LegacyRatingVersion or version==R.ObjectiveRatingVersion or version==R.RatingVersion
 end
 
 function Leaders.HasVictory(id)
@@ -227,7 +227,7 @@ local function decode(text)
         local version
         version,kind,data=text:match("^V([1-9]%d*)([HR]):(.*)$")
         ratingVersion=tonumber(version)
-        if ratingVersion~=R.RatingVersion then return end
+        if ratingVersion~=R.ObjectiveRatingVersion and ratingVersion~=R.RatingVersion then return end
     end
     if not data or data:find("^;") or data:find(";;",1,true) or data:find(";$") then return end
     local records = {}

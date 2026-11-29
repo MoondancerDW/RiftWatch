@@ -465,7 +465,7 @@ local function redrawSide(s,u)
     local difficulty=R.Difficulty(s)
     put(U.difficulty,difficulty.name,difficulty.color)
     local tasks=R.ObjectiveReport and R.ObjectiveReport(s) or {}
-    local legacy=s.ratingVersion~=R.RatingVersion
+    local legacy=not R.UsesOriginalObjectives(s)
     toggle(U.bonus,legacy and #tasks==0 and not U.showOrders and not ended)
     if legacy then put(U.bonus,R.ScenarioLabel(s),muted) end
     put(U.missionName,R.ScenarioById[s.scenarioId] and R.ScenarioById[s.scenarioId].name or "Защита поселения",paper)
@@ -739,6 +739,7 @@ local function hideDialog()
 end
 
 local leadersPerPage = 10
+local leaderRatingLabels = {[R.LegacyRatingVersion]="0.15",[R.ObjectiveRatingVersion]="0.17.2"}
 local leaderStatuses = {
     solo="Вне группы. Доступны сохранённые рекорды.",
     syncing="Выполняется обмен рекордами с группой.",
@@ -784,14 +785,18 @@ local function redrawLeaders()
     put(m.empty,spec and "Для этой карты пока нет результатов." or "Завершите бой, чтобы добавить первый результат.")
     local status=leaders and leaders.Status() or "unavailable"
     put(m.status,m.archived and "Рекорды до обновления баланса."
-        or m.version and "Рекорды по правилам 0.15." or leaderStatuses[status])
+        or m.version and ("Рекорды по правилам "..leaderRatingLabels[m.version]..".") or leaderStatuses[status])
     toggle(m.previous,pages>1); toggle(m.following,pages>1); toggle(m.pageNumber,pages>1)
     put(m.pageNumber,("%d / %d"):format(m.page,pages),muted)
     styleButton(m.previous,m.page>1,false); styleButton(m.following,m.page<pages,false)
     styleButton(m.sync,not m.archived and (status=="group" or status=="syncing"),not m.archived and status=="syncing")
     toggle(m.archive,leaders and leaders.HasArchive())
     put(m.archive.caption,m.archived and "Текущие" or "Архив")
-    put(m.compatible.caption,m.version and "Текущие" or "Рейтинг 0.15")
+    for version,b in pairs(m.ratings) do
+        local active=m.version==version
+        put(b.caption,active and "Текущие" or "Рейтинг "..leaderRatingLabels[version])
+        styleButton(b,true,active)
+    end
 end
 
 local function openLeaders()
@@ -1096,10 +1101,11 @@ startGame = function(seed,id,difficulty)
     U.note=nil; U.bad=nil
     hideDialog()
     R.Iso.ResetCamera()
-    if s.ratingVersion==R.RatingVersion and not R.Replay.Fast() then
+    local usesArrival=R.UsesOriginalObjectives(s)
+    if usesArrival and not R.Replay.Fast() then
         play(R.Replay.Arrival(previous,s))
     else
-        if s.ratingVersion==R.RatingVersion then R.Iso.TimeFlash("Высадка") end
+        if usesArrival then R.Iso.TimeFlash("Высадка") end
         refresh()
     end
     return true
@@ -1249,7 +1255,9 @@ local function buildPicker(scrim)
     for index,key in ipairs({"normal","heroic"}) do
         local mode=R.Difficulty(key)
         local difficultyButton=button(m,439+(index-1)*135,288,128,31,mode.name,function() chooseDifficulty(key) end)
-        addTip(difficultyButton,mode.name,key=="heroic" and "В рое встречаются усиленные силитиды. За оборону и задачи начисляются дополнительные очки." or "Начните с вводного боя в Лесоречье. Максимум 1000 очков.")
+        local hint=key=="heroic" and "В рое встречаются усиленные силитиды. За победу, задачи и зачистку начисляются дополнительные очки."
+            or "Начните с вводного боя в Лесоречье."
+        addTip(difficultyButton,mode.name,hint.." Максимум "..R.ScoreMaximum(key).." очков.")
         U.difficultyButtons[key]=difficultyButton
     end
     put(inscribe(m,439,327,266,17,12,muted),"Код района (необязательно)")
@@ -1284,13 +1292,18 @@ local function buildLeaders(scrim)
     U.leadersPage=m
     m:SetSize(868,520); m:SetPoint("CENTER",scrim,"CENTER")
     rect(m,0,0,868,520,seam); rect(m,1,1,866,518,panel,"BORDER"); rect(m,1,1,866,3,brass,"ARTWORK")
-    put(inscribe(m,20,13,105,36,24,paper),"Лидеры")
-    m.compatible=button(m,112,16,114,30,"Рейтинг 0.15",function()
-        if m.version then m.version=nil else m.version=R.LegacyRatingVersion end
-        m.archived=false
-        m.page=1
-        redrawLeaders()
-    end)
+    put(inscribe(m,20,7,207,31,24,paper),"Лидеры")
+    m.ratings={}
+    local function ratingButton(x,width,version)
+        m.ratings[version]=button(m,x,39,width,28,"Рейтинг "..leaderRatingLabels[version],function()
+            if m.version==version then m.version=nil else m.version=version end
+            m.archived=false
+            m.page=1
+            redrawLeaders()
+        end)
+    end
+    ratingButton(20,96,R.LegacyRatingVersion)
+    ratingButton(120,107,R.ObjectiveRatingVersion)
     rect(m,244,22,1,440,seam,"ARTWORK"); rect(m,20,462,828,1,seam,"ARTWORK")
     m.maps={}; m.rows={}
     local function mapButton(id,name,y)
@@ -1301,8 +1314,8 @@ local function buildLeaders(scrim)
             redrawLeaders()
         end)
     end
-    mapButton("all","Все карты",64)
-    for i,spec in ipairs(R.Scenarios) do mapButton(spec.id,spec.name,64+i*32) end
+    mapButton("all","Все карты",72)
+    for i,spec in ipairs(R.Scenarios) do mapButton(spec.id,spec.name,72+i*32) end
 
     m.title=inscribe(m,261,16,390,32,22,paper)
     button(m,657,16,191,31,"Как начисляются очки",function()

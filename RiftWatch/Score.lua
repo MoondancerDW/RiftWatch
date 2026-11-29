@@ -2,7 +2,9 @@ local R = RiftWatch
 
 -- Change the rating only when the goals or scoring rules change.
 R.LegacyRatingVersion = 2
-R.RatingVersion = 3
+R.ObjectiveRatingVersion = 3
+local protectionRatingVersion = 4
+R.RatingVersion = protectionRatingVersion
 
 function R.ScoreRatingVersion(s)
     if not s then return R.RatingVersion end
@@ -18,8 +20,26 @@ local grades = {
     C = {0.48, 0.85, 0.52},
     D = {0.69, 0.72, 0.75},
 }
-local civilianPoints = {[0]=180, [1]=125, [2]=70, [3]=0}
+local previousProtection = {[0]=180, [1]=125, [2]=70}
+local currentProtection = {[0]=200, [1]=50}
+local heroicProtectionBonus = 60
+local previousLimits = {normal=1000, heroic=1360}
+local originalMedals = {normalS=945, heroicS=945, heroicSS=1230}
+local previousMedals = {normalS=960, heroicS=1100, heroicSS=1260}
+local currentMedals = {normalS=980, heroicS=1100, heroicSS=1220}
 local gradeOrder = {SSS=7, SS=6, S=5, A=4, B=3, C=2, D=1}
+
+function R.ScoreMaximum(difficulty, ratingVersion)
+    local maximum = previousLimits[difficulty]
+    if not maximum or (ratingVersion or R.RatingVersion)<protectionRatingVersion then return maximum end
+    return maximum+currentProtection[0]-previousProtection[0]-(difficulty=="heroic" and heroicProtectionBonus or 0)
+end
+
+local function medalThresholds(ratingVersion)
+    if ratingVersion>=protectionRatingVersion then return currentMedals end
+    if ratingVersion==1 then return originalMedals end
+    return previousMedals
+end
 
 function R.ScoreGradeColor(grade)
     return grades[grade] or grades.D
@@ -38,19 +58,22 @@ end
 
 function R.ScoreRecordValid(total, grade, difficulty, ratingVersion)
     if difficulty~="normal" and difficulty~="heroic" then return false end
+    ratingVersion=ratingVersion or R.RatingVersion
     local heroic=difficulty=="heroic"
+    local maximum=R.ScoreMaximum(difficulty,ratingVersion)
+    local medals=medalThresholds(ratingVersion)
     if type(total)~="number" or total~=total or total<0 or
-        total>(heroic and 1360 or 1000) or total~=math.floor(total) then return false end
-    if grade=="SSS" then return heroic and total==1360 end
+        total>maximum or total~=math.floor(total) then return false end
+    if grade=="SSS" then return heroic and total==maximum end
+    if grade=="SS" then return heroic and total>=medals.heroicSS and total<maximum end
+    if grade=="S" then
+        local heroicLimit=ratingVersion==1 and medals.heroicSS or maximum
+        return heroic and total>=medals.heroicS and total<heroicLimit or not heroic and total>=medals.normalS
+    end
     if ratingVersion~=1 then
-        if grade=="SS" then return heroic and total>=1260 and total<1360 end
-        if grade=="S" then return heroic and total>=1100 and total<1360 or not heroic and total>=960 end
         -- The same score can earn B or C on Heroic depending on participation.
         if heroic and total>=540 and total<665 then return grade=="B" or grade=="C" end
-        if heroic and total==1360 then return false end
-    else
-        if grade=="SS" then return heroic and total>=1230 and total<1360 end
-        if grade=="S" then return total>=945 and (not heroic or total<1230) end
+        if heroic and total==maximum then return false end
     end
     return grade==commonGrade(total)
 end
@@ -86,16 +109,21 @@ local function goalRows(won, main, mainTotal, extras, extrasTotal, mainMax, extr
 end
 
 function R.ScoreGuide(ratingVersion)
-    local updatedGoals=not ratingVersion or ratingVersion>=3
+    ratingVersion=ratingVersion or R.RatingVersion
+    local updatedGoals=ratingVersion>=R.ObjectiveRatingVersion
+    local newProtection=ratingVersion>=protectionRatingVersion
+    local medals=medalThresholds(ratingVersion)
     local text={
-        "Предел — 1000 на нормале и 1360 на героике.",
-        "Победа даёт 270 или 380 очков. Без потерь жителей — 180 или 240. С одной потерей остаётся 125, с двумя 70, с тремя 0.",
+        ("Предел — %d на нормале и %d на героике."):format(R.ScoreMaximum("normal",ratingVersion),R.ScoreMaximum("heroic",ratingVersion)),
+        "Победа даёт 270 очков на нормале и 380 на героике. "..(newProtection
+            and "За защиту жителей на обеих сложностях: 200 очков без потерь, 50 за одну потерю, 0 за две и больше."
+            or "Без потерь жителей — 180 или 240. С одной потерей остаётся 125, с двумя 70, с тремя 0."),
         "Цели карты дают до 250 или 365 очков. Обычно это 140 / 195 за цель миссии и 110 / 170 за дополнительные цели. Очки распределяются по доле выполненного.",
         "Каждая уцелевшая машина даёт 40 очков. Целый отряд получает ещё до 90 за отсутствие урона. Каждый полученный HP снимает 18 очков из этих 90, даже после ремонта.",
         "Зачистка даёт до 90 по доле убитых из вышедших жуков. За полную зачистку при победе на героике дают ещё 75. Закрытый разлом и защищаемый жук в подсчёт не входят.",
         "На героике за активную оборону при поражении можно получить до 200 очков пропорционально продержанным ходам. Для этого сорвите атаку на квартал или повредите либо сдвиньте врагов двумя разными машинами. После таких действий порог B на героике снижается с 665 до 540.",
-        "C начинается с 420, B с 665, A с 795 очков. Для S на нормале нужно 960 и выше, победа с тремя машинами, все задания карты и ноль потерь жителей.",
-        "На героике для S нужно 1100 и выше, победа, три машины, цель миссии, хотя бы одно доступное дополнительное задание и максимум одна потеря жителей. Для SS нужно 1260 и выше, все цели, три машины, ноль потерь жителей и максимум 2 урона по машинам. Для SSS нужны 1360, все враги убиты и машины целы.",
+        ("C начинается с 420, B с 665, A с 795 очков. Для S на нормале нужно %d и выше, победа с тремя машинами, все задания карты и ноль потерь жителей."):format(medals.normalS),
+        ("На героике для S нужно %d и выше, победа, три машины, цель миссии, хотя бы одно доступное дополнительное задание и максимум одна потеря жителей. Для SS нужно %d и выше, все цели, три машины, ноль потерь жителей и максимум 2 урона по машинам. Для SSS нужны %d, все враги убиты и машины целы."):format(medals.heroicS,medals.heroicSS,R.ScoreMaximum("heroic",ratingVersion)),
     }
     if updatedGoals then
         text[3]=text[3].." Если есть только один вид задач, весь запас очков идёт ему."
@@ -130,7 +158,10 @@ function R.Score(s)
     local heroic = s.difficulty=="heroic"
     local ratingVersion = R.ScoreRatingVersion(s)
     local current = ratingVersion>=R.LegacyRatingVersion
-    local updatedGoals = ratingVersion>=3
+    local updatedGoals = ratingVersion>=R.ObjectiveRatingVersion
+    local newProtection = ratingVersion>=protectionRatingVersion
+    local protection = newProtection and currentProtection or previousProtection
+    local medals = medalThresholds(ratingVersion)
     local heroicActive = current and heroic and heroicParticipation(s)
     local losses = s.losses or 0
     local main, mainTotal = R.ScenarioObjectiveValue(s)
@@ -139,7 +170,7 @@ function R.Score(s)
         heroic and 195 or 140,heroic and 170 or 110,updatedGoals)
     local rows = {
         {label="Итог боя", points=won and 270 or 0, max=270, detail=won and "Победа" or "Поражение"},
-        {label="Защита жителей", points=civilianPoints[losses] or 0, max=180, detail="Потери: "..losses},
+        {label="Защита жителей", points=protection[losses] or 0, max=protection[0], detail="Потери: "..losses},
         mainRow,extraRow,
         {label="Машины в строю", points=40*survivors, max=120, detail="Сохранили боеспособность: "..survivors.."/3"},
         {label="Полученный урон", points=math.max(0,90-18*damage), max=90,
@@ -164,7 +195,7 @@ function R.Score(s)
                 rows[1].detail=rows[1].detail..". За оборону +"..defense
             end
         end
-        add(2,60,losses==0 and 60 or 0)
+        if not newProtection then add(2,heroicProtectionBonus,losses==0 and heroicProtectionBonus or 0) end
         if not updatedGoals then
             mainRow.points=missionPoints(main,mainTotal,140)+missionPoints(main,mainTotal,55)
         end
@@ -178,14 +209,15 @@ function R.Score(s)
     if heroic and complete and fullWipe and damage==0 then
         grade="SSS"
     elseif current then
-        if heroic and complete and damage<=2 and total>=1260 then grade="SS"
+        if heroic and complete and damage<=2 and total>=medals.heroicSS then grade="SS"
         elseif heroic and won and losses<=1 and survivors==3 and main>=mainTotal and
             (extras>=1 or updatedGoals and extrasTotal==0)
-            and total>=1100 and not approximate then grade="S"
-        elseif not heroic and complete and total>=960 then grade="S" end
-    elseif heroic and complete and total>=1230 then grade="SS"
-    elseif complete and total>=945 then grade="S" end
-    return {total=total,maxTotal=heroic and 1360 or 1000, difficulty=heroic and "heroic" or "normal",
+            and total>=medals.heroicS and not approximate then grade="S"
+        elseif not heroic and complete and total>=medals.normalS then grade="S" end
+    elseif heroic and complete and total>=medals.heroicSS then grade="SS"
+    elseif complete and total>=medals.normalS then grade="S" end
+    local difficulty=heroic and "heroic" or "normal"
+    return {total=total,maxTotal=R.ScoreMaximum(difficulty,ratingVersion), difficulty=difficulty,
         grade=grade,color=R.ScoreGradeColor(grade),rows=rows,approximate=approximate,ratingVersion=ratingVersion}
 end
 
