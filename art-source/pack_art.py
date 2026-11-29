@@ -367,9 +367,33 @@ def rocket_parts(sheet):
     return mount,projectile
 
 
+def landed_shard(shard, depth):
+    # The lower third of the descending shard passes through a fixed soil line.
+    plane=94
+    frame=blank()
+    draw=ImageDraw.Draw(frame)
+    if depth:
+        draw.ellipse((52,plane-3,76,plane+3),fill=(28,47,54,130))
+        cracks=[[(63,94),(55,95),(51,92),(44,94),(39,92)],
+                [(57,94),(54,90),(50,89)],[(66,94),(72,90),(77,91),(83,88)],
+                [(65,95),(68,100),(74,100),(78,104)],
+                [(62,95),(57,100),(54,100),(50,104)]]
+        for path in cracks:
+            points=path[:min(len(path),2+int(depth*len(path)))]
+            draw.line(points,fill=(20,52,67,int(200*depth)),width=3)
+            draw.line(points,fill=(94,206,242,int(245*depth)),width=1)
+    visible=shard.height-round(shard.height*depth/3)
+    frame.alpha_composite(shard.crop((0,0,shard.width,visible)),
+                          ((128-shard.width)//2,plane-visible))
+    return frame
+
+
 def expedition(src,ground):
     atlas=Image.new("RGBA",(512,512))
-    put(atlas,0,fitted(src["sky-shard"],(35,44),98,11))
+    shard=ImageOps.contain(src["sky-shard"],(35,44),Image.Resampling.LANCZOS)
+    put(atlas,0,landed_shard(shard,1))
+    for step in range(8):
+        put(atlas,8+step,landed_shard(shard,step/7))
     flame=src["fire"]
     put(atlas,1,fitted(flame,(64,62),101))
     wrap=blank()

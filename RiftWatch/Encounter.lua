@@ -445,8 +445,8 @@ function R.EndTurn(s)
             end
             if s.reputation > 0 then R.Log(s, "Награда за цель: репутация +" .. s.reputation .. ".") end
             if s.pod and s.pod.status == "field" then
-                s.pod.status = "secured"
-                R.Log(s, "Разведчики забрали уцелевший кристалл после боя.")
+                s.pod.status = "missed"
+                R.Log(s, "Кристалл остался на поле.")
             end
         end
         return true

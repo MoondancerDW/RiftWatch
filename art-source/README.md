@@ -12,6 +12,7 @@ python pack_art.py --output build --preview objects.png
 python pack_board_overlays.py --source build --output build
 python pack_finale.py --output build --preview finale-art.png
 python pack_medals.py --output build --preview medal-options.png
+python pack_victory.py --output build
 ```
 
 В папке `build` появятся `Units.tga`, `Fieldwork.tga`, `Winter.tga`, `Woodland.tga`, `Expedition.tga` и `SummerHomes.tga`. Каждое изображение имеет размер 512 × 512 и содержит сетку 4 × 4. Клетка занимает 128 × 128 пикселей, её центр на земле лежит в точке (64, 90). В игре эти TGA находятся в `RiftWatch/Art`. Параметр `--preview` создаёт отдельный лист спрайтов, для надписей используется Segoe UI или DejaVu Sans.
@@ -21,6 +22,8 @@ python pack_medals.py --output build --preview medal-options.png
 `pack_finale.py` создаёт атлас `Finale.tga` с Прядильщицей разлома, её портретом, ратушей и руинами. Обзор с `--preview` показывает все три варианта босса и ратушу. В исходном проекте `python tools/pack_finale.py` пересобирает этот атлас в каталог аддона.
 
 `pack_board_overlays.py` собирает `BoardOverlays.tga` с контурами техники, штриховкой и границей затопления. Силуэты берутся из готовых атласов `Units.tga` и `Fieldwork.tga`.
+
+После обновления игровых атласов выполните `python pack_focus.py` из этой папки. По готовым спрайтам скрипт пересобирает `RiftWatch/Art/Focus.tga` с контурами и значками для вида сверху, а также `RiftWatch/HitMasks.lua` для наведения на видимую часть фигуры.
 
 `pack_medals.py` собирает семь рангов от D до SSS в `Medals.tga`. Параметр `--preview` сохраняет три художественных варианта ранга A для сравнения.
 

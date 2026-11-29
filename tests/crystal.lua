@@ -95,15 +95,25 @@ local crystal=R.Iso.cells[26].pod
 assert(R.Iso.ordersLocked and s.pod.status=="field" and not crystal.shown)
 MockTick(.08)
 local airborne=assert(findRegion(function(f)
-    return f.kind=="Texture" and f.riftSlot==crystal.riftSlot and f~=crystal
+    return f.kind=="Texture" and f.riftSlot==104 and f~=crystal
 end),"animated crystal is not drawn")
 local _,y0=MockBounds(airborne,R.Iso.scene)
 local _,ground=MockBounds(crystal,R.Iso.scene)
 for _=1,7 do MockTick(.07) end
 local _,y1=MockBounds(airborne,R.Iso.scene)
 assert(ground-y0>80 and y1-y0>30,"crystal did not descend from above the board")
+local buriedFrames={}
+for _=1,13 do
+    MockTick(.021)
+    if airborne.shown and airborne.riftSlot and airborne.riftSlot>104 and airborne.riftSlot<=111 then
+        buriedFrames[airborne.riftSlot]=true
+    end
+end
+local depthChanges=0
+for _ in pairs(buriedFrames) do depthChanges=depthChanges+1 end
+assert(depthChanges>=3,"crystal did not progressively enter the soil after impact")
 settle()
-assert(crystal.shown)
+assert(crystal.shown and crystal.riftSlot==13)
 checkDefense(20)
 for _,instant in ipairs({false,true}) do
     if instant then button(">>") end

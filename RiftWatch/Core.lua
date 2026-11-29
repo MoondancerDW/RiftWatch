@@ -64,6 +64,13 @@ function R.Log(s, message)
     if #lines > 80 then table.remove(lines, 1) end
 end
 
+function R.JournalText(message)
+    if message=="Разведчики забрали уцелевший кристалл после боя." then
+        return "Кристалл остался на поле."
+    end
+    return (message:gsub("Прочность меха восстановлена","Прочность машины восстановлена"))
+end
+
 function R.UnitAt(s, p)
     if not p then return end
     for _, unit in ipairs(s.units) do

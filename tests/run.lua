@@ -107,7 +107,7 @@ s.spawns,s.queued={12},{[12]="firefly"}
 assert(R.EndTurn(s)); assert(s.blocked==1 and s.units[1].hp==2 and s.queued[12]=="firefly")
 assert(R.EndTurn(s)); assert(s.blocked>=2 and s.units[1].hp==1)
 s=world(); s.turn=4; s.blocked=3; s.pod={pos=14,status="field",reward="weapon"}
-assert(R.EndTurn(s)); assert(s.phase=="won" and s.reputation==1 and s.pod.status=="secured")
+assert(R.EndTurn(s)); assert(s.phase=="won" and s.reputation==1 and s.pod.status=="missed")
 s=world(); s.losses=2; s.terrain[14]="building"; s.buildings[14]=2
 R.Hit(s,14,1); assert(s.phase=="lost" and s.losses==3 and not R.EndTurn(s))
 s=world(); for i=1,3 do s.units[i].hp=0 end

@@ -460,6 +460,7 @@ class Playtest:
                     if orders[7]:
                         press_caption("Поддержка")
                         tile(orders[7])
+                        press_caption("Подтвердить удар")
                         assert s.scenario.lastSupport and any(
                             t==turn for _,t in s.scenario.lastSupport.items())
                     press_caption("Завершить ход")

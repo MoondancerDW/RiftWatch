@@ -390,7 +390,7 @@ do
     assert(body.anchor[5]+scroll:GetHeight()>=body:GetStringHeight())
     click("Закрыть")
 end
-click("Очерёдность ходов"); click("Закрыть")
+click("Очерёдность ходов"); assert(visible(RiftWatchSideOrders)); click("Отряд и задания")
 click("Журнал"); click("Закрыть")
 click("Новая игра"); click("Отмена"); assert(R.state==s)
 local start = s.units[1].pos
@@ -489,12 +489,24 @@ for _,spec in ipairs(R.Scenarios) do
         local from=next(field.scenario.props)
         local dest=assert(next(R.ScenarioSupportMoves(field,from)))
         local target=assert(next(R.ScenarioSupportTargets(field)))
+        local function selectedTitle()
+            for _,f in ipairs(Frames) do
+                if f.parent==RiftWatchWindow and f.anchor and f.anchor[5]==-344 and visible(f) then
+                    return f:GetText()
+                end
+            end
+        end
+        clickTile(from); clickTile(field.units[2].pos)
+        assert(selectedTitle()==R.Names.cannon and not field.units[2].acted)
+        clickTile(from); click("Орудие"); clickTile(field.units[2].pos)
+        assert(selectedTitle()==R.Names.cannon and field.scenario.shots==0)
         clickTile(from); clickTile(dest); settleAnimation()
         assert(not field.scenario.props[from] and field.scenario.props[dest].movedTurn==field.turn)
         click("Отменить шаг"); settleAnimation()
         assert(field.scenario.props[from].hp==2 and not field.scenario.props[dest])
         clickTile(from,"RightButton")
-        click("Поддержка"); clickTile(target); settleAnimation()
+        click("Поддержка"); clickTile(target); assert(field.scenario.shots==0)
+        click("Подтвердить удар",true); settleAnimation()
         assert(field.scenario.shots==1 and not R.ScenarioCanSupport(field))
         supported=true
     end
@@ -517,7 +529,7 @@ do
         assert(report.total:GetText()==score.total.." / "..score.maxTotal and #score.rows==#report.rows)
         for i,entry in ipairs(score.rows) do
             local row=report.rows[i]
-            assert(visible(row.frame) and row.label:GetText()==R.DisplayText(entry.label))
+            assert(visible(row)==(entry.max>0) and row.label:GetText()==R.DisplayText(entry.label))
             assert(row.detail:GetText()==R.DisplayText(entry.detail or ""))
             assert(row.points:GetText():match("^"..entry.points.." / "))
         end
@@ -565,6 +577,23 @@ do
     SlashCmdList.RIFTWATCH(""); SlashCmdList.RIFTWATCH("")
     assert(not banner:IsShown())
     verifyReport(R.state)
+    local victory=assert(RiftWatchVictoryBanner)
+    assert(victory:IsShown() and victory.title:GetText()=="Победа!" and victory.alpha==0)
+    assert(victory.region.color[1]==R.Score(R.state).color[1])
+    MockTick(.24); assert(victory.alpha>0 and victory.alpha<1)
+    MockTick(.6); assert(victory.alpha==1 and not victory.scripts.OnUpdate)
+    assert(not report.tasks and report.goals[1] and visible(report.goals[1]))
+    assert(report.offset==0 and report.down:IsEnabled())
+    report.scripts.OnMouseWheel(report,-1)
+    assert(report.offset>0 and report.up:IsEnabled())
+    report.up:Click(); assert(report.offset==0)
+    for i=1,20 do if report.down:IsEnabled() then report.down:Click() end end
+    assert(report.offset>0 and not report.down:IsEnabled())
+    local nextWin=R.New(19,"beacons")
+    nextWin.phase="won"
+    SlashCmdList.RIFTWATCH(""); SlashCmdList.RIFTWATCH("")
+    assert(report.offset==0 and victory.alpha==0 and report.goals[1]:IsShown())
+    assert(report.goals[1].label:GetText()==R.DisplayText(R.ObjectiveReport(nextWin)[1].label))
     for p=1,64 do assert(not cells[p].blaze:IsShown()) end
 end
 -- Real chart, selection and orders for a scheduled rocket launch.
@@ -582,26 +611,33 @@ do
     R.ScenarioStartTurn(field)
     SlashCmdList.RIFTWATCH(""); SlashCmdList.RIFTWATCH("")
     click("Очерёдность ходов")
-    local body
-    for _,f in ipairs(Frames) do
-        if f.kind=="Text" and visible(f) and f.text and f.text:find("Огонь наносит",1,true) then body=f.text end
+    local list=assert(RiftWatchSideOrders)
+    local function entries()
+        local rows={}
+        for _,f in ipairs(Frames) do if f.parent==list and visible(f) and f.entry then rows[#rows+1]=f end end
+        return rows
     end
-    assert(body and body:find("Огонь наносит")<body:find("Атака 1",1,true))
-    assert(body:find(R.Names.combat.." (C5)",1,true) and body:find("Атака 1",1,true)<body:find("Пуск ракеты",1,true))
-    assert(body:find("Пуск ракеты",1,true)<body:find("Силитиды выходят",1,true))
-    local scroll=assert(RiftWatchOrderScroll)
-    assert(scroll:IsShown() and scroll.mouseWheel and scroll.clipsChildren)
-    local text
-    for _,f in ipairs(Frames) do if f.parent==scroll and f.text==body then text=f; break end end
-    assert(text and body:find("Отряд получает управление.",1,true))
-    local _,firstY=MockBounds(text,scroll)
-    scroll.scripts.OnMouseWheel(scroll,-5)
-    local _,movedY=MockBounds(text,scroll)
-    assert(movedY<=firstY and text.text==body)
-    scroll.scripts.OnMouseWheel(scroll,10)
-    local _,backY=MockBounds(text,scroll)
-    assert(backY==firstY)
-    click("Закрыть")
+    local rows=entries()
+    assert(visible(list) and list.mouseWheel and rows[1].title.text=="Огонь")
+    assert(rows[2].entry.id==bug.id and rows[2].detail.text:find(R.Names.combat.." (C5)",1,true))
+    assert(rows[3].entry.id==far.id and rows[3].detail.text:find("атака не запланирована",1,true))
+    assert(rows[4].title.text=="Пуск ракеты" and rows[5].title.text=="Выход роя")
+    rows[2].scripts.OnEnter(rows[2])
+    assert(cells[bug.pos].focus:IsShown(),"pointing at the name must outline its silithid on the board")
+    rows[2].scripts.OnLeave(rows[2])
+    assert(not cells[bug.pos].focus:IsShown())
+    list.scripts.OnMouseWheel(list,-20)
+    local last=entries()
+    assert(last[#last].title.text=="Ход отряда")
+    local function scrollButton(label)
+        for _,f in ipairs(Frames) do if f.parent==list and f.caption and f.caption.text==label then return f end end
+    end
+    assert(not scrollButton("Вниз"):IsEnabled() and scrollButton("Вверх"):IsEnabled())
+    hoverTile(bug.pos)
+    assert(entries()[1].entry.id==bug.id,"board hover must reveal its row after scrolling")
+    list.scripts.OnMouseWheel(list,20)
+    assert(entries()[1].title.text=="Огонь" and not scrollButton("Вверх"):IsEnabled())
+    click("Отряд и задания")
     click("Код",true)
     local copy=assert(RiftWatchSeedCopy)
     assert(visible(copy) and copy:HasFocus() and copy:GetText()==tostring(field.seed))
@@ -611,9 +647,20 @@ do
     assert(ally.hp==ally.maxHp and not mech.acted,"clicking a mech in move mode did damage")
     clickTile(mech.pos); clickTile(far.pos)
     assert(not mech.acted and far.hp>0,"out-of-range click consumed an action")
+    click("Очерёдность ходов")
     clickTile(bug.pos)
-    assert(mech.acted and bug.hp==1 and bug.pos==37,"one click on a reachable enemy did not attack")
+    assert(mech.acted and bug.hp==1 and bug.pos==37,"a reachable bug in move mode must be hit in one click")
     settleAnimation()
+    local pushed=entries()[2]
+    assert(pushed.entry.id==bug.id and pushed.detail.text:find("E5",1,true),"stale origin after push")
+    -- Aim the tank down the same lane and finish the displaced attacker.
+    ally.pos=38
+    clickTile(ally.pos); click("Орудие"); clickTile(bug.pos)
+    assert(not ally.acted and bug.hp==1 and findButton("Подтвердить удар",true))
+    click("Подтвердить удар",true); settleAnimation()
+    assert(bug.hp<=0)
+    for _,row in ipairs(entries()) do assert(row.entry.id~=bug.id,"a dead attacker still has an order") end
+    click("Отряд и задания")
 end
 do
     click("Новая игра")

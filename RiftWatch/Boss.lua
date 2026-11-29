@@ -42,6 +42,10 @@ end
 
 function R.BossHallHit(s,pos,prop,amount)
     local defense = s.gridDefense or R.BaseGridDefense
+    if s.previewLines and defense>=100 then
+        R.Log(s,"Ратуша гарантированно выдержит удар.")
+        return true
+    end
     if not s.previewLines and R.Roll(s,100)<=defense then
         R.Log(s,"Каменная ратуша выдержала удар.")
         return true
@@ -51,6 +55,7 @@ function R.BossHallHit(s,pos,prop,amount)
         local warning=(prop.hp>0 and "Ратуша может потерять прочность до "..prop.hp.."/"..prop.maxHp
             or "Ратуша может быть разрушена")
         R.Log(s,warning..". Шанс выдержать удар: "..defense.."%.")
+        if defense<=0 and prop.hp==0 then s.phase="lost" end
         return true
     end
     if prop.hp>0 then

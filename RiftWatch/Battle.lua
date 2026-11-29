@@ -28,12 +28,12 @@ local function actor(s, id)
     if s.phase ~= "player" then return nil, "Сейчас нельзя отдать приказ." end
     for _, u in ipairs(s.units) do
         if u.id == id and u.team == "mech" then
-            if not u.pos or u.hp <= 0 then return nil, "Мех выведен из строя." end
-            if u.acted then return nil, "Мех уже действовал в этом ходу." end
+            if not u.pos or u.hp <= 0 then return nil, "Машина выведена из строя." end
+            if u.acted then return nil, "Машина уже действовала в этом ходу." end
             return u
         end
     end
-    return nil, "Выберите мех."
+    return nil, "Выберите машину."
 end
 
 -- Search counts orthogonal steps. A friendly unit can be crossed but never
@@ -135,7 +135,7 @@ function R.Land(s, u, entered)
             pod.status, pod.collector = "collected", u.id
             u.hp=u.maxHp
             s.gridDefense=math.min(100,(s.gridDefense or R.BaseGridDefense)+R.CrystalGridBonus)
-            report(s, coord(u.pos) .. " - Кристалл взят! Прочность меха восстановлена. Прочность строений "..s.gridDefense.."%.")
+            report(s, coord(u.pos) .. " - Кристалл взят! Прочность машины восстановлена. Прочность строений "..s.gridDefense.."%.")
             if R.Record and not s.previewLines then R.Record(s,{kind="crystalTaken",pos=u.pos,collector=u.id}) end
         else
             pod.status = "destroyed"
@@ -148,8 +148,8 @@ end
 function R.Move(s, id, pos)
     local u, err = actor(s, id)
     if not u then return false, err end
-    if u.moved then return false, "Мех уже перемещался в этом ходу." end
-    if R.IsWebbed(s, u) then return false, "Паутина удерживает мех." end
+    if u.moved then return false, "Машина уже перемещалась в этом ходу." end
+    if R.IsWebbed(s, u) then return false, "Паутина удерживает машину." end
     local parents = R.Record and {}
     if not R.Reachable(s, u, parents)[pos] then return false, "Клетка вне досягаемости." end
     local start = u.pos
@@ -180,9 +180,9 @@ function R.UndoMove(s, id)
         if id then return false,"Сначала отмените движение расчёта." end
         return R.ScenarioUndoSupport(s)
     end
-    if id and last.id ~= id then return false, "Сначала отмените движение последнего меха." end
+    if id and last.id ~= id then return false, "Сначала отмените движение последней машины." end
     local u = s.units[last.id]
-    if not u then return false, "Мех недоступен." end
+    if not u then return false, "Машина недоступна." end
     s.terrain[u.pos], s.fire[u.pos] = last.terrain, last.fire
     if s.pod and last.podStatus then s.pod.status,s.pod.collector = last.podStatus,last.collector end
     if last.gridDefense then s.gridDefense=last.gridDefense end
@@ -221,6 +221,10 @@ local function hitStructure(s, pos, amount)
         local defense = s.gridDefense or 20
         local hp = s.buildings[pos] or 1
         local loss = math.min(hp, amount)
+        if s.previewLines and defense>=100 then
+            report(s,coord(pos).." — квартал гарантированно выдержит удар.")
+            return true
+        end
         if not s.previewLines and R.Roll(s, 100) <= defense then
             report(s, coord(pos) .. " — квартал выдержал удар.")
             return true
@@ -238,6 +242,7 @@ local function hitStructure(s, pos, amount)
         if s.previewLines then
             report(s, coord(pos) .. " — квартал может потерять " .. loss .. " прочн. Потери: "
                 .. s.losses .. "/" .. limit .. ". Шанс устоять: " .. defense .. "%.")
+            if defense<=0 then R.CheckResult(s) end
         else
             report(s, coord(pos) .. " — квартал потерял " .. loss .. " прочн. Потери: " .. s.losses .. "/" .. limit .. ".")
             R.CheckResult(s)
@@ -410,7 +415,7 @@ function R.Repair(s, id)
     if not u then return false, err end
     if s.smoke[u.pos] then return false, "Дым блокирует ремонт." end
     if u.hp == u.maxHp and not u.burning and not s.fire[u.pos] then
-        return false, "Мех исправен."
+        return false, "Машина исправна."
     end
     u.hp = math.min(u.hp + 1, u.maxHp)
     u.burning, s.fire[u.pos] = nil, nil
@@ -422,18 +427,55 @@ end
 
 -- Run the actual weapon resolver on a disposable board. Grid resistance
 -- remains uncertain in the preview and consumes no random numbers.
-function R.Preview(s, id, pos)
-    local u = validatedShot(s, id, pos)
-    if not u then return nil end
+local function previewState(s)
     local preview = {units = {}, log = {}, previewLines = {}, losses = s.losses, maxLosses = s.maxLosses, gridDefense = s.gridDefense,
         queued = shallowCopy(s.queued or {}), spawns = shallowCopy(s.spawns or {}),
         scenarioId = s.scenarioId, scenario = copyTree(s.scenario), phase = s.phase, turn = s.turn, turns = s.turns}
     if s.pod then preview.pod = shallowCopy(s.pod) end
+    for p,prop in pairs(preview.scenario and preview.scenario.props or {}) do prop.previewOrigin=p end
     for _, field in ipairs({"terrain", "mountains", "buildings", "fire", "smoke"}) do
         preview[field] = shallowCopy(s[field])
     end
     if s.ice then preview.ice = shallowCopy(s.ice) end
     for i, original in ipairs(s.units) do preview.units[i] = shallowCopy(original) end
-    fireWeapon(preview, preview.units[u.id], pos)
-    return table.concat(preview.previewLines, "\n")
+    return preview
+end
+
+local function damagedStructures(s, preview)
+    local hits = {}
+    for p,hp in pairs(s.buildings) do
+        if (preview.buildings[p] or 0)<hp then hits[p]=true end
+    end
+    local remaining={}
+    for p,prop in pairs(preview.scenario and preview.scenario.props or {}) do
+        -- A surviving crew may be pushed to a different tile.
+        remaining[prop.previewOrigin or p]=prop.hp
+    end
+    for p,prop in pairs(s.scenario and s.scenario.props or {}) do
+        if (remaining[p] or 0)<prop.hp then hits[p]=true end
+    end
+    return hits
+end
+
+local function previewShot(s,id,pos)
+    local u=validatedShot(s,id,pos)
+    if not u then return end
+    local preview=previewState(s)
+    fireWeapon(preview,preview.units[u.id],pos)
+    return preview
+end
+
+function R.Preview(s,id,pos)
+    local preview=previewShot(s,id,pos)
+    if preview then return table.concat(preview.previewLines,"\n") end
+end
+
+function R.PreviewBuildings(s,id,pos)
+    local preview=previewShot(s,id,pos)
+    if preview then return damagedStructures(s,preview) end
+end
+
+function R.PreviewSupportBuildings(s,source,pos)
+    local preview=previewState(s)
+    if R.ScenarioSupport(preview,pos,source) then return damagedStructures(s,preview) end
 end

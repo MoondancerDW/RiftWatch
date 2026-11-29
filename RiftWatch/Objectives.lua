@@ -21,7 +21,7 @@ local objectives = {
     },
     escort = {
         label = "Путевой дозор",
-        detail = "Держите исправный мех в двух клетках от паровоза, пока он проходит полный перегон.",
+        detail = "Держите исправную машину в двух клетках от паровоза, пока он проходит полный перегон.",
         target = 1,
     },
     launch = {
@@ -36,7 +36,7 @@ local objectives = {
     },
     air = {
         label = "Разойтись перед налётом",
-        detail = "Дважды оставьте зоны авианалёта свободными от мехов.",
+        detail = "Дважды оставьте зоны авианалёта свободными от машин.",
         target = 2,
     },
     battery = {
@@ -46,7 +46,7 @@ local objectives = {
     },
     mines = {
         label = "Шаг по разметке",
-        detail = "Заманите силитида на руну и завершите бой без подрыва своего меха.",
+        detail = "Заманите силитида на руну и завершите бой без подрыва своей машины.",
         target = 1,
         measure = function(s, state)
             return s.scenario.progress, (state.mechMine or 0) > 0, true
@@ -54,12 +54,12 @@ local objectives = {
     },
     sluice = {
         label = "Очистить водовод",
-        detail = "Выведите мехи из отмеченного русла перед прорывом плотины.",
+        detail = "Выведите машины из отмеченного русла перед прорывом плотины.",
         target = 1,
     },
     tide = {
         label = "Дозор на сухом берегу",
-        detail = "Дважды уведите все мехи с клеток, которые накроет прилив.",
+        detail = "Дважды уведите все машины с клеток, которые накроет прилив.",
         target = 2,
     },
     hall = {
@@ -84,7 +84,7 @@ local objectives = {
     },
     squad = {
         label = "Слаженный расчёт",
-        detail = "Двумя разными мехами повредите или сдвиньте хотя бы по одному силитиду.",
+        detail = "Двумя разными машинами повредите или сдвиньте хотя бы по одному силитиду.",
         target = 2,
     },
 }
@@ -188,7 +188,7 @@ local function genericJob(s, id, ended)
             "Потеряйте не больше двух отметок прочности кварталов.",value,2,safety(value,2,ended),true)
     elseif id=="mechDamage" then
         local value=s.scoreStats and s.scoreStats.mechDamage or 0
-        return job(id,"bonus","Получите не больше 3 урона по мехам",
+        return job(id,"bonus","Получите не больше 3 урона по машинам",
             "Суммарный урон по трём машинам. Ремонт не уменьшает этот счётчик.",
             value,3,safety(value,3,ended),true)
     elseif id=="block" then
@@ -212,11 +212,11 @@ end
 local function crystalJob(s, ended)
     local pod=s.pod
     if not pod or pod.status=="incoming" then return end
-    local safe=pod.status=="collected" or pod.status=="secured" or pod.status=="field" and s.phase=="won"
-    local status=reached(safe,ended or pod.status=="destroyed")
-    return job("crystal","pod","Уберегите кристалл",
-        "Подберите кристалл мехом или оставьте его целым до победы.",
-        safe and 1 or 0,1,status,pod.status=="field",pod.status=="field" and pod.pos or nil)
+    local collected=pod.status=="collected"
+    local available=pod.status=="field" and not ended
+    return job("crystal","pod","Подберите кристалл",
+        "До конца боя займите клетку с кристаллом одной из боевых машин.",
+        collected and 1 or 0,1,reached(collected,not available),false,available and pod.pos or nil)
 end
 
 function R.ObjectiveSetup(s)

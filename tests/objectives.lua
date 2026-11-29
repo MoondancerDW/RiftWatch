@@ -218,6 +218,10 @@ assert(select(2,R.ObjectiveTally(field))==1)
 field.pod.status="destroyed"
 assert(R.ObjectiveReport(field)[3].failed)
 field.pod.status="field"
-assert(R.EndTurn(field) and field.phase=="won" and field.pod.status=="secured")
-assert(R.ObjectiveReport(field)[3].done and select(2,R.ObjectiveTally(field))==1)
+assert(R.EndTurn(field) and field.phase=="won" and field.pod.status=="missed")
+assert(R.ObjectiveReport(field)[3].failed and select(2,R.ObjectiveTally(field))==1)
+field.pod.status="secured" -- Old automatic recovery also does not count as a pickup.
+assert(R.ObjectiveReport(field)[3].failed)
+field.pod.status="collected"
+assert(R.ObjectiveReport(field)[3].done)
 print("Archive objectives: 1,760 boards, deterministic original pools, scenario and bonus totals, partial rewards, optional failures.")

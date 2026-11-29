@@ -137,6 +137,7 @@ class Battle:
             if orders[7]:
                 self.button("Поддержка")
                 self.tile(orders[7])
+                self.button("Подтвердить удар")
                 yield from self.settle()
             self.button("Завершить ход")
             if self.state.turn == turn and self.state.phase == "player":

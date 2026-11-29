@@ -41,12 +41,14 @@ local function clamp(v,low,high) return math.max(low,math.min(high,v)) end
 -- At a shared edge the nearer tile wins. The outer diamond includes its rim.
 function I.Center(p)
     if not p or p<1 or p>64 or p~=math.floor(p) then return end
+    if I.isTop then return R.BoardView.Center(p) end
     local col, row = (p-1)%8, math.floor((p-1)/8)
     return 320+(col-row)*HALF_W, (col+row+1)*HALF_H
 end
 
 function I.Pick(x,y)
     if not x or not y then return end
+    if I.isTop then return R.BoardView.Pick(x,y) end
     local difference, sum = (x-320)/HALF_W, y/HALF_H
     local col, row = (sum+difference)/2, (sum-difference)/2
     if col<0 or col>8 or row<0 or row>8 then return end
@@ -62,16 +64,20 @@ end
 local function tileUnderCursor(b)
     local x,y=cursor(b)
     if x and x>=0 and y>=0 and x<=b:GetWidth() and y<=b:GetHeight() then
-        return I.Pick((x-camera.x)/camera.zoom,(y-camera.y)/camera.zoom)
+        local boardX,boardY=(x-camera.x)/camera.zoom,(y-camera.y)/camera.zoom
+        local p=I.Pick(boardX,boardY)
+        if not I.isTop and I.actorPicking then return I.PickVisible(boardX,boardY,p) end
+        return p
     end
 end
 
 local function changeHover(p)
     if I.ordersLocked then p=nil end
     if p==I.hot then return end
-    if I.hot then I.cells[I.hot].hover:Hide() end
+    local cells=I.isTop and R.BoardView.cells or I.cells
+    if I.hot then cells[I.hot].hover:Hide() end
     I.hot=p
-    if p then I.cells[p].hover:Show() end
+    if p then cells[p].hover:Show() end
     hoverChanged(p,I.input)
 end
 
@@ -113,7 +119,7 @@ end
 function I.ResetCamera()
     camera.index,camera.zoom=2,1
     camera.drag,camera.hand=nil,false
-    placeCamera(camera.homeX,camera.homeY)
+    placeCamera(camera.homeX,I.isTop and 16 or camera.homeY)
     if camera.overBoard and I.input:IsEnabled() then changeHover(tileUnderCursor(I.input)) end
 end
 
@@ -292,7 +298,8 @@ local function apply(t,n,rgb,alpha)
     if n==nil then t:Hide(); return end
     if t.riftSlot~=n then coords(t,n); t.riftSlot=n end
     if rgb then t:SetVertexColor(rgb[1],rgb[2],rgb[3]) else t:SetVertexColor(1,1,1) end
-    t:SetAlpha(alpha or 1); t:Show()
+    t.riftAlpha=alpha or 1
+    t:SetAlpha(t.riftAlpha); t:Show()
 end
 
 local function combatCell(texture,index)
@@ -305,7 +312,7 @@ end
 
 local function newCell(p,base,world,hud)
     local x,y=I.Center(p)
-    local c={floor=base,shore={},floodEdges={}}
+    local c={floor=base,world=world,shore={},floodEdges={}}
     c.ground=atlas(base,x,y,"BACKGROUND",0)
     c.track=atlas(base,x,y,"BORDER",1)
     c.fill=atlas(base,x,y,"ARTWORK",0)
@@ -379,19 +386,21 @@ function I.Build(viewport,x,y,onHover,onClick,onCamera,handButton)
     scene:SetPoint("TOPLEFT",viewport,"TOPLEFT",x,-y)
     scene:EnableMouse(false)
     local level=scene:GetFrameLevel()
+    local isoWorld=frameBand(scene,level)
+    I.isoWorld=isoWorld
     local floorBands, worldBands={},{}
     -- Paint the entire floor first. Upright figures sort back-to-front across
     -- the board so the trees in front can properly overlap units behind them.
     for depth=0,14 do
-        floorBands[depth]=frameBand(scene,level+depth+1)
-        worldBands[depth]=frameBand(scene,level+depth*2+17)
+        floorBands[depth]=frameBand(isoWorld,level+depth+1)
+        worldBands[depth]=frameBand(isoWorld,level+depth*2+17)
     end
-    local hud=frameBand(scene,level+49)
+    local hud=frameBand(isoWorld,level+49)
     for p=1,64 do
         local d=(p-1)%8+math.floor((p-1)/8)
         I.cells[p]=newCell(p,floorBands[d],worldBands[d],hud)
     end
-    stage=animationStage(scene,level,viewport)
+    stage=animationStage(isoWorld,level,viewport)
     local input=CreateFrame("Button","RiftWatchIsoInput",viewport)
     input:SetAllPoints(viewport); input:SetFrameLevel(level+51)
     input:RegisterForClicks("LeftButtonUp","RightButtonUp"); input:EnableMouse(true)
@@ -437,6 +446,28 @@ function I.Build(viewport,x,y,onHover,onClick,onCamera,handButton)
         onCamera(camera.zoom,camera.index>1,camera.index<#zooms,camera.hand)
     end)
     return input
+end
+
+function I.TopView() return I.isTop==true end
+
+function I.SetTopView(on)
+    on=not not on
+    if on==I.TopView() or not I.scene or I.ordersLocked then return end
+    changeHover(nil)
+    I.SetFocus(nil,nil,nil)
+    if not R.BoardView.frame then R.BoardView.Build(I.scene) end
+    local old=I.TopView() and "plan" or "iso"
+    camera[old]={x=camera.x,y=camera.y,index=camera.index}
+    camera.drag=nil
+    I.isTop=on
+    I.height=on and 400 or 320
+    I.scene:SetHeight(I.height)
+    if on then I.isoWorld:Hide(); R.BoardView.frame:Show()
+    else R.BoardView.frame:Hide(); I.isoWorld:Show() end
+    local saved=camera[on and "plan" or "iso"]
+    camera.index=saved and saved.index or 2
+    camera.zoom=zooms[camera.index]
+    placeCamera(saved and saved.x or camera.homeX,saved and saved.y or (on and 16 or camera.homeY))
 end
 
 local spent = {0.62,0.67,0.66}
@@ -529,7 +560,14 @@ local function drawFlood(c,s,p,marker)
 end
 
 function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defeated)
+    if I.isTop then
+        return R.BoardView.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defeated)
+    end
     local c=I.cells[p]
+    I.actorPicking=s.phase=="player"
+    c.canPickActor=u and u.hp>0
+    c.canPickScenery=s.buildings[p]~=nil
+    c.canPickObjective=s.scenario and s.scenario.props[p]
     local terrain=s.terrain[p]
     local base=bases[terrain] or ((p*7+math.floor((p-1)/8)+s.seed)%3)
     if terrain=="ice" and s.ice[p]==1 then base=5 end
@@ -578,7 +616,7 @@ function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     setBadge(c.rank,rank and tostring(rank))
     setBadge(c.silk,u and u.hp>0 and u.silkAnchor and "Нить" or nil)
     setHealth(c.hp,u)
-    local targetLabel=incoming and (#incoming>2 and ("!"..#incoming.."x") or ("!"..table.concat(incoming,",")))
+    local targetLabel=incoming and #incoming>0 and (#incoming>1 and ("x"..#incoming) or ("!"..incoming[1]))
     if incoming then
         local x,y=I.Center(p)
         local offset=rank and u.intent.dir==3 and 9 or -28
@@ -616,6 +654,7 @@ local function concealUnit(view,u)
 end
 
 function I.ClearAnimation()
+    if I.isTop then R.BoardView.ClearAnimation() end
     if not stage or not stage.frame then return end
     if camera.effectX then
         camera.effectX,camera.effectY=nil,nil
@@ -989,8 +1028,9 @@ function I.CrystalNotice(pos)
     if not stage then return end
     local f=stage.crystalNotice
     if not f then
-        f=CreateFrame("Frame",nil,stage.front)
-        f:SetAllPoints(stage.front)
+        f=CreateFrame("Frame",nil,I.scene)
+        f:SetAllPoints(I.scene)
+        f:SetFrameLevel(stage.front:GetFrameLevel()+1)
         f:EnableMouse(false)
         local label=f:CreateFontString(nil,"OVERLAY","GameFontNormal")
         local font=label:GetFont()
@@ -1035,10 +1075,11 @@ local function crystalFall(e,t)
         particle(1,x+drift+(e.drift or 1)*trail*0.2,y-height-13-trail,
             13-i*2,(1-landing)*flight*(0.84-i*0.12),crystalLight)
     end
-    overlay(stage.focus,stage.front,13,x-7+drift,y+3-height-4*math.sin(pi*landing),
+    local slot=104+math.min(7,math.floor(smooth(landing)*7+0.5))
+    overlay(stage.focus,stage.front,slot,x-7+drift,y+3-height,
         scale,scale,clamp(t*12))
     if landing>0 then
-        particle(3,x-7,y,20+32*landing,(1-landing)*0.78,crystalLight)
+        particle(3,x-7,y+5,12+19*landing,(1-landing)*0.58,crystalLight)
     end
 end
 local pheromone={0.80,0.63,0.99}
@@ -1182,6 +1223,7 @@ local function damCollapse(e,t)
 end
 
 function I.Animate(frame,progress)
+    if I.isTop then return R.BoardView.Animate(frame,progress) end
     if not stage or not frame or not frame.event then return end
     if stage.frame~=frame then beginFrame(frame) end
     local e,t=frame.event,clamp(progress)
