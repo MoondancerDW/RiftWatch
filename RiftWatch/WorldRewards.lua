@@ -13,9 +13,18 @@ local bookList = {
 local donations = {}
 for _, id in ipairs(bookList) do donations[id] = true end
 
--- Two primary slots plus the secondary professions use stable Classic skill IDs.
-local professions = {164,165,171,182,185,186,197,202,333,356,393,129}
+-- Primary gathering professions: herbalism, mining and skinning. Fishing
+-- follows the secondary profession schedule together with cooking and first aid.
+local craftOrSecondary = {3,5,10}
+local gathering = {1,3,5}
+local professionRewards = {
+    [164]=craftOrSecondary, [165]=craftOrSecondary, [171]=craftOrSecondary,
+    [197]=craftOrSecondary, [202]=craftOrSecondary, [333]=craftOrSecondary,
+    [129]=craftOrSecondary, [185]=craftOrSecondary, [356]=craftOrSecondary,
+    [182]=gathering, [186]=gathering, [393]=gathering,
+}
 local trainedCaps = {150,225,300}
+
 local function levels(level)
     if type(level)~="number" then return end
     -- Level one is the starting state. A character who reached 60 gets 80 for that level.
@@ -28,22 +37,13 @@ end
 local function skills()
     local infoByID = C_SkillInfo and C_SkillInfo.GetSkillLineInfoByID
     if not infoByID then return end
-    for _,id in ipairs(professions) do
+    for id,schedule in pairs(professionRewards) do
         local info = infoByID(id)
         if info and info.skillID==id and not info.isHeader and (info.rank or 0)>0 and (info.maxRank or 0)>=75 then
-            for _,cap in ipairs(trainedCaps) do
-                local claim=id.."-"..cap
-                if info.maxRank>=cap then
-                    -- Old receipts are worth one. The supplement also pays the
-                    -- difference to established characters without overwriting history.
-                    R.Collection.GrantCharacter("skill",claim,1,true)
-                    R.Collection.GrantCharacter("skill-supplement",claim,4,true)
-                else
-                    -- A lower, positively trained ceiling can start another course.
-                    -- Empty skill data during loading or unlearning never rearms a tier.
-                    R.Collection.RearmCharacter("skill",claim)
-                    R.Collection.RearmCharacter("skill-supplement",claim)
-                end
+            for index,cap in ipairs(trainedCaps) do
+                -- Empty skill data never rearms a tier. A lower learned cap
+                -- confirms a new course even if the player logged out between ranks.
+                R.Collection.ObserveProfessionTier(id.."-"..cap,schedule[index],info.maxRank>=cap)
             end
         end
     end

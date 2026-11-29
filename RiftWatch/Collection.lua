@@ -347,6 +347,31 @@ function C.RearmCharacter(source,claim)
     return true
 end
 
+-- Legacy versions stored each trained tier as a base receipt and, in 0.19.0,
+-- a supplement. An armed receipt belongs to a course that has already ended.
+local oldSkillSources={"skill","skill-supplement"}
+
+function C.ObserveProfessionTier(claim,amount,trained)
+    if not key(claim,128) or not integer(amount,1,10000) or type(trained)~="boolean" then return false,"invalid-tier" end
+    local s,err=state()
+    if not s then return false,err end
+    local actor=cachedActor.."|"
+    if not s.characterGrants[actor.."skill-tier|"..claim] then
+        local paid=0
+        for _,source in ipairs(oldSkillSources) do
+            local token=actor..source.."|"..claim
+            if s.characterGrants[token] and not s.armed[token] then
+                if trained then paid=paid+s.characterGrants[token]
+                else C.RearmCharacter(source,claim) end
+            end
+        end
+        if paid>=amount then return true,"already" end
+        if paid>0 then return C.GrantCharacter("skill-adjustment",claim,amount-paid) end
+    end
+    if trained then return C.GrantCharacter("skill-tier",claim,amount,true) end
+    return C.RearmCharacter("skill-tier",claim)
+end
+
 function C.PrepareBattle(mission)
     if type(mission)~="table" or (mission.ratingVersion or 0)<5 or mission~=R.state then return false,"ineligible" end
     local s,err=state()
