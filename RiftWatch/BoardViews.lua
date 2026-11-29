@@ -137,6 +137,8 @@ function B.Build(scene)
         c.selection=ring(frame,x,y,size-1,2,gold)
         c.hover=ring(frame,x,y,size-6,1,white)
         c.reach=rect(frame,"BORDER",1,x,y,6,6,mint)
+        c.underlay=icon(frame,"ARTWORK",0,x,y,40)
+        c.underlay:SetAlpha(.40)
         c.focus=icon(frame,"ARTWORK",1,x,y,40)
         c.art=icon(frame,"ARTWORK",2,x,y,40)
         c.item=icon(frame,"ARTWORK",3,x-11,y+10,19)
@@ -157,13 +159,19 @@ local colors={water={.14,.33,.42},chasm={.1,.11,.16},ice={.57,.73,.77},sand={.54
     ground={.24,.31,.25},alternate={.265,.332,.26},snow={.47,.57,.58},
     reach={.19,.39,.32},attack={.44,.36,.20},danger={.42,.23,.19},flood={.22,.41,.44}}
 
+local function unitModel(u)
+    if not u then return end
+    if u.team=="mech" and u.hp<=0 then return 23 end
+    return unitSlots[u.kind]
+end
+
 function B.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defeated)
     local c=B.cells[p]
     local land=s.terrain[p]
     local _,_,marker=R.ScenarioMarker(s,p)
     local objective=I.ObjectSprite(s,p,marker)
     local scenery=I.TerrainSprite(s,p)
-    local model=u and (u.hp>0 and unitSlots[u.kind] or 23)
+    local model=unitModel(u)
     local pod=s.pod and s.pod.status=="field" and s.pod.pos==p
     local flood=marker=="water" or (s.scenario and s.scenario.sites[p]=="channel" and land~="building" and land~="water")
     local background=available and (action=="attack" and colors.attack or colors.reach) or
@@ -174,6 +182,7 @@ function B.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     end
     c.ground:SetColorTexture(unpack(background))
     c.slot=model or (pod and 13) or objective or scenery or (emerging and 26)
+    sprite(c.underlay,land=="forest" and c.slot~=scenery and scenery)
     sprite(c.art,c.slot)
     c.art:SetAlpha(u and u.acted and .62 or 1)
     local detail=(model and (pod and 13 or objective)) or (emerging and 26)
@@ -306,6 +315,18 @@ function B.ClearAnimation()
     B.beat=nil
 end
 
+local function movingPiece(frame)
+    local e,view=frame.event,frame.before
+    if e.kind=="move" or e.kind=="push" then
+        -- A lethal hit removes the insect from UnitAt before the recorded push.
+        local u=view.units[e.id]
+        if u and u.pos==e.from then return unitModel(u), R.UnitAt(view,e.from)==u end
+    elseif view.scenario and view.scenario.props[e.from] then
+        local _,_,marker=R.ScenarioMarker(view,e.from)
+        return I.ObjectSprite(view,e.from,marker), true
+    end
+end
+
 function B.Animate(frame,t)
     local e=frame.event
     if B.beat~=frame then
@@ -326,11 +347,14 @@ function B.Animate(frame,t)
         local ax,ay=B.Center(path[i])
         local bx,by=B.Center(path[i+1])
         local f=progress-i+1
-        local source=B.cells[e.from]
-        if source.slot then
-            B.concealed=source.art;source.art:Hide()
+        local model,drawn=movingPiece(frame)
+        if model then
+            local source=B.cells[e.from]
+            if drawn and source.slot==model then
+                B.concealed=source.art;source.art:Hide()
+            end
             anchor(B.mover,B.frame,ax+(bx-ax)*f,ay+(by-ay)*f,40,40)
-            sprite(B.mover,source.slot)
+            sprite(B.mover,model)
         end
         return
     elseif e.kind=="crystalFall" then

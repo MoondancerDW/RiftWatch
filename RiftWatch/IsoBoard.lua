@@ -714,12 +714,15 @@ local function beginFrame(frame)
         stage.model=impactModel(old,e.from)
         if e.kind=="supportMove" or new.scenario.props[e.from] then conceal(I.cells[e.from].objective) end
     elseif e.kind=="impact" then
-        u=R.UnitAt(old,e.pos) or R.UnitAt(new,e.pos)
+        if e.id then u=old.units[e.id] or new.units[e.id]
+        else u=R.UnitAt(old,e.pos) or R.UnitAt(new,e.pos) end
         display=new
         if not u then
             local model,region=impactModel(old,e.pos)
-            stage.model=model
-            if model and model==impactModel(new,e.pos) then conceal(region) end
+            if model and (region~=I.cells[e.pos].scenery or old.terrain[e.pos]~="forest") then
+                stage.model=model
+                if model==impactModel(new,e.pos) then conceal(region) end
+            end
         end
     else
         display=(e.kind=="move" or e.kind=="push") and old or new
