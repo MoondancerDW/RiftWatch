@@ -799,6 +799,10 @@ local function redrawLeaders()
     end
 end
 
+local function openBooks()
+    R.Books.Toggle(U.frame)
+end
+
 local function openLeaders()
     if U.playing then return end
     local m=U.leadersPage
@@ -1282,6 +1286,7 @@ local function buildPicker(scrim)
         if not R.state then U.frame:Hide() end
     end)
     button(m,164,426,134,33,"Лидеры",openLeaders)
+    button(m,308,426,115,33,"Книги",openBooks)
     U.launch=button(m,514,426,206,33,"Высадиться",launchMap)
     styleButton(U.launch,true,true)
     m:Hide()
@@ -1832,12 +1837,14 @@ local function build()
     U.reset=button(f,SIDE+12,561,276,24,"Вернуть начало хода",resetTurn)
     U.orderButtons={U.move,U.fire,U.undo,U.repair,U.reset}
     rect(f,16,602,W-32,1,seam,"ARTWORK")
-    U.feed=inscribe(f,20,607,W-150,20,12,muted)
+    U.feed=inscribe(f,20,607,W-236,20,12,muted)
     U.feed:SetWordWrap(false)
+    U.pauseButtons[#U.pauseButtons+1]=button(f,W-202,605,79,24,"Книги",openBooks)
     U.pauseButtons[#U.pauseButtons+1]=button(f,W-115,605,92,24,"Журнал",function() openLog() end)
     U.result=buildBattleReport(f)
     buildDialog(f)
     f:SetScript("OnHide",function()
+        if R.Books and R.Books.Hide then R.Books.Hide() end
         if U.playing then R.Replay.Finish() end
         R.Audio.StopAll()
         R.Iso.Release(); GameTooltip:Hide(); hideDialog(); f:StopMovingOrSizing()
@@ -1859,6 +1866,11 @@ SlashCmdList.RIFTWATCH=function(msg)
     if msg=="" and U.frame:IsShown() then U.frame:Hide(); return end
     if U.playing then return end
     local key=R.CharacterKey()
+    if msg=="books" or msg=="книги" then
+        U.frame:Show()
+        openBooks()
+        return
+    end
     if msg=="resume" or msg:match("^resume%s") then
         local slot=tonumber(msg:match("^resume%s+(%d+)$"))
         if slot and R.ResumeLegacyBattle(slot) then
@@ -1895,7 +1907,7 @@ SlashCmdList.RIFTWATCH=function(msg)
     if msg=="?" or msg=="help" then openHelp()
     elseif msg=="новая" or msg=="new" or numeric then newMission(numeric,numeric and R.state.scenarioId or nil)
     elseif msg=="log" then openLog()
-    elseif msg~="" then tell("Команды: /rift, /rift new, /rift 12345, /rift log, /rift help.",true) end
+    elseif msg~="" then tell("Команды: /rift, /rift new, /rift 12345, /rift books, /rift log, /rift help.",true) end
 end
 
 fire = function()

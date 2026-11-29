@@ -151,6 +151,8 @@ function R.CheckResult(s)
 end
 
 local dbVersion = 7
+-- Reward changes are independent of combat scoring and do not re-settle old battles.
+R.BattleRewardVersion = 2
 function R.CharacterKey()
     local name, realm
     if UnitFullName then name, realm = UnitFullName("player") end
@@ -201,6 +203,7 @@ function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion)
     end
     local s = R.GenerateMission(seed, scenarioId, difficulty, balanceVersion)
     s.ratingVersion=ratingVersion or (s.balanceVersion==1 and 1 or R.RatingVersion)
+    if s.ratingVersion>=5 then s.battleRewardVersion=R.BattleRewardVersion end
     s.units, s.spawns, s.queued, s.log = {}, {}, {}, {}
     s.ruins = {}
     s.mountains, s.fire, s.smoke, s.ice = {}, {}, {}, s.ice or {}
@@ -386,7 +389,10 @@ local function restoreRewards(key)
     if not key and (UnitFullName or UnitName) then return false end
     if key and R.FlushDeferredResults then R.FlushDeferredResults(key) end
     local s=R.state
-    if s and R.Collection and (s.ratingVersion or 0)>=5 then R.Collection.PrepareBattle(s) end
+    if s and R.Collection and (s.ratingVersion or 0)>=5 then
+        R.Collection.PrepareBattle(s)
+        if s.pod and s.pod.status=="collected" then R.Collection.GrantCrystal(s) end
+    end
     if s and R.RecordFinishedBattle then R.RecordFinishedBattle(s) end
     if key and R.Collection then
         local _,reason=R.Collection.Ready()

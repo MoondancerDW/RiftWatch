@@ -140,7 +140,21 @@ end
 local function apply(s, db, op, a)
     local origin=db.origin
     if op=="M" or op=="H" or op=="U" or op=="P" or op=="Q" then assert(db.version==2) end
-    if op=="G" then
+    if op=="K" then
+        assert(db.version==2)
+        local object,signature=a[1],a[2]
+        assert(id(object,40) and id(signature,64))
+        local claims=s.worldBooks or {}
+        s.worldBooks=claims
+        local known=claims[object] or claims[signature]
+        if not known then
+            assert(s.tickets<limit)
+            s.tickets=s.tickets+1
+        end
+        local canonical=known or object
+        claims[object]=claims[object] or canonical
+        claims[signature]=claims[signature] or canonical
+    elseif op=="G" then
         local token=a[1].."|"..a[2]
         local amount=tonumber(a[3])
         assert(integer(amount,1,10000) and not s.grants[token] and s.tickets+amount<=limit)
@@ -364,7 +378,7 @@ function C.PrepareBattle(mission)
     return true
 end
 
-function C.GrantBattle(mission)
+local function grantLegacyBattle(mission)
     if not R.CompletedContract or not R.CompletedContract(mission) then return false,"ineligible" end
     local ok,err=C.PrepareBattle(mission)
     if not ok then
@@ -374,6 +388,55 @@ function C.GrantBattle(mission)
         return false,err
     end
     return C.Grant("battle",mission.collectionBattleId,1)
+end
+
+function C.GrantCrystal(mission)
+    if not mission or mission.battleRewardVersion~=R.BattleRewardVersion or not mission.pod
+        or mission.pod.status~="collected" or not mission.pod.collector then return false,"ineligible" end
+    local ok,err=C.PrepareBattle(mission)
+    if not ok then return false,err end
+    return C.Grant("crystal",mission.collectionBattleId,1)
+end
+
+function C.GrantBattle(mission,score)
+    if not mission or mission.phase~="won" then return false,"ineligible" end
+    if not mission.battleRewardVersion then return grantLegacyBattle(mission) end
+    if mission.battleRewardVersion~=R.BattleRewardVersion or not mission.scoreStats
+        or mission.scoreStats.approximate then return false,"ineligible" end
+    local ok,err=C.PrepareBattle(mission)
+    if not ok then return false,err end
+
+    local map,mode=mission.scenarioId,mission.difficulty
+    local battle=mission.collectionBattleId
+    ok,err=C.Grant("first-win",map.."."..mode,1)
+    if not ok then return false,err end
+
+    score=score or R.Score(mission)
+    local rank=R.ScoreGradeOrder(score.grade)
+    local rankTarget=map=="finale" and "A" or "S"
+    if rank>=R.ScoreGradeOrder(rankTarget) then
+        ok,err=C.Grant("rank-win",battle,1)
+        if not ok then return false,err end
+    end
+    if (mode=="heroic" or rank>=R.ScoreGradeOrder("S")) and R.CompletedContract(mission) then
+        return C.Grant("side-objectives",battle,1)
+    end
+    return true
+end
+
+-- Both keys come from the live reader. The editable text archive cannot
+-- create a new entitlement by renaming its entry or changing an object alias.
+function C.GrantWorldBook(object,title,text,locale)
+    if not id(object,40) or not (object:match("^page%-%d+$") or object:match("^object%-%d+$"))
+        or type(title)~="string" or type(text)~="string" or type(locale)~="string" then return false,"invalid-book" end
+    local s,err=state()
+    if not s then return false,err end
+    local signature="text-"..digest(locale..":"..title).."-"..digest(text).."-"..#text
+    local claims=s.worldBooks or {}
+    if claims[object] and claims[signature] then return true,claims[object] end
+    if not claims[object] and not claims[signature] and s.tickets>=limit then return false,"limit" end
+    append(s,"K",object,signature)
+    return true,s.worldBooks[object]
 end
 
 function C.RegisterCard(def, kind, tradable)

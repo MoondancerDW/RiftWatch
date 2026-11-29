@@ -140,6 +140,7 @@ function R.Land(s, u, entered, terrainAnimated)
     if u.hp > 0 and pod and pod.status == "field" and pod.pos == u.pos then
         if u.team == "mech" then
             pod.status, pod.collector = "collected", u.id
+            if R.Collection and s==R.state and not s.previewLines then R.Collection.GrantCrystal(s) end
             u.hp=u.maxHp
             s.gridDefense=math.min(100,(s.gridDefense or R.BaseGridDefense)+R.CrystalGridBonus)
             report(s, coord(u.pos) .. " - Кристалл взят! Прочность машины восстановлена. Прочность строений "..s.gridDefense.."%.")

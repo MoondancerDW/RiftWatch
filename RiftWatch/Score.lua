@@ -317,11 +317,13 @@ function R.RecordFinishedBattle(s)
     if not R.Leaders or not s or (s.phase~="won" and s.phase~="lost") then return end
     local who=R.CharacterKey and R.CharacterKey()
     if not who and (UnitFullName or UnitName) then return end
-    if R.Collection and R.CompletedContract(s) then R.Collection.GrantBattle(s) end
+    local settle=R.Collection and s.phase=="won" and R.ScoreRatingVersion(s)>=battleRatingVersion
+    if s.leaderRecorded and not settle then return end
+    local score=s.scoreStats and not s.scoreStats.approximate and R.Score(s)
+    if settle then R.Collection.GrantBattle(s,score) end
     if s.leaderRecorded then return end
     local map=s.scenarioId or "defense"
     local victory=s.phase=="won" and not s.victoryRecorded
-    local score=s.scoreStats and not s.scoreStats.approximate and R.Score(s)
     s.resultOwner=s.resultOwner or who
     if who and s.resultOwner~=who and RiftWatchDB then
         if not victory and not score then return end
