@@ -8,7 +8,12 @@ function R.BossSetup(s)
     local updated = s.balanceVersion == 2
     boss.hp = (heroic and 7 or 5) + (updated and 4 or 0)
     boss.maxHp,boss.attackDamage = boss.hp,heroic and 2 or 1
-    if updated and heroic then boss.silkAnchor = true end
+    if updated and heroic then
+        boss.silkAnchor = true
+        if s.layout=="rw_finale_1" or s.layout=="rw_finale_2" then
+            z.heroicFirstWave = 1
+        end
+    end
     z.hallPos,z.bossId = hallPos,boss.id
     z.props[hallPos] = {kind="hall",hp=4,maxHp=4}
 end

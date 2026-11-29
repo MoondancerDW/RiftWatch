@@ -20,6 +20,18 @@ for _,spec in ipairs(R.Scenarios) do
 end
 assert(R.CanStartScenario("finale"))
 
+local function deploySquad(s)
+    local nextMachine=1
+    for p=1,64 do
+        if s.deploy[p] and not R.UnitAt(s,p) then
+            assert(R.Deploy(s,nextMachine,p))
+            nextMachine=nextMachine+1
+            if nextMachine>3 then break end
+        end
+    end
+    assert(R.ConfirmDeployment(s))
+end
+
 for _,mode in ipairs({"normal","heroic"}) do
     for seed=1,60 do
         local s=assert(R.New(seed,"finale",mode))
@@ -38,8 +50,25 @@ for _,mode in ipairs({"normal","heroic"}) do
             local function reflect(p) return p+7-2*((p-1)%8) end
             assert(reflect(z.hallPos)==mirrored.hallPos and reflect(boss.pos)==mirrored.groups[2][1])
         end
+        deploySquad(s)
+        local limited=mode=="heroic" and s.layout~="rw_finale_3"
+        assert(#s.spawns==(limited and 1 or 2))
+        for _,p in ipairs(s.spawns) do assert(s.queued[p]) end
     end
 end
+
+-- A deployment saved before the cap was introduced retains its original opening.
+local resumed=assert(R.New(1,"finale","heroic"))
+resumed.scenario.heroicFirstWave=nil
+deploySquad(resumed)
+assert(#resumed.spawns==2)
+local oldOpening=assert(R.New(1,"finale","heroic",1))
+deploySquad(oldOpening)
+assert(#oldOpening.spawns==2)
+local later=assert(R.New(1,"finale","heroic"))
+deploySquad(later)
+assert(R.EndTurn(later) and later.phase=="player" and later.turn==2)
+assert(#later.spawns>1)
 
 local function finalTurn(mode, balanceVersion)
     local s=assert(R.New(1,"finale",mode,balanceVersion))

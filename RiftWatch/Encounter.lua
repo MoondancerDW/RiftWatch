@@ -240,8 +240,9 @@ local function placeWarnings(s)
     if s.balanceVersion == 2 and rule then
         if s.difficulty == "normal" and rule.normalWaves then
             quota = rule.normalWaves[s.turn]
-        elseif s.difficulty == "heroic" and s.turn == 1 and rule.heroicFirstWave then
-            quota = math.min(quota, rule.heroicFirstWave)
+        elseif s.difficulty == "heroic" and s.turn == 1 then
+            local limit = (s.scenario and s.scenario.heroicFirstWave) or rule.heroicFirstWave
+            if limit then quota = math.min(quota, limit) end
         end
     end
     quota = math.min(quota, 6 - living - #s.spawns)
