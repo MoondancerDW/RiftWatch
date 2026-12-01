@@ -6,6 +6,11 @@ local HALF_W, HALF_H = 40, 20
 local FILE = "Interface\\AddOns\\RiftWatch\\Art\\Iso"
 local SCENARIO_ART = "Interface\\AddOns\\RiftWatch\\Art\\Scenarios"
 local UNIT_ART = "Interface\\AddOns\\RiftWatch\\Art\\Units"
+local MACHINE_ART = "Interface\\AddOns\\RiftWatch\\Art\\MachineMotion"
+local SKIN_ART = {
+    winter="Interface\\AddOns\\RiftWatch\\Art\\MachineWinter",
+    obsidian="Interface\\AddOns\\RiftWatch\\Art\\MachineOnyx",
+}
 local FIELD_ART = "Interface\\AddOns\\RiftWatch\\Art\\Fieldwork"
 local SNOW_ART = "Interface\\AddOns\\RiftWatch\\Art\\Winter"
 local WOOD_ART = "Interface\\AddOns\\RiftWatch\\Art\\Woodland"
@@ -22,8 +27,21 @@ local coral, white = {1, 0.47, 0.32}, {1, 0.99, 0.84}
 local selectionColor = {0.98, 0.94, 0.79}
 local floodColor = {0.48, 0.84, 1}
 local dangerRed = {1, 0.23, 0.29}
-local sprite = {combat=16, cannon=17, artillery=18, firefly=19, hornet=20, scorpion=21, psion=22, boss=128}
-local outlines = {combat=149, cannon=150, artillery=151, guard=152, gun=153}
+-- MachineMotion is eight columns of 128-pixel cells; each attack uses four consecutive poses.
+local motion = {combat=160, cannon=164, artillery=168, boulder=172, hook=176, judo=180}
+local rockSlot, hookSlot = 184, 191
+local sprite = {combat=16, cannon=17, artillery=18, firefly=19, hornet=20, scorpion=21, psion=22,
+    boss=128, boulder=motion.boulder, hook=motion.hook, judo=motion.judo, boulderRock=rockSlot}
+local outlines = {combat=149, cannon=150, artillery=151, guard=152, gun=153, boulder=185, hook=186, judo=187}
+local machineIcons = {[172]=188,[176]=189,[180]=190}
+local machineOutlines = {[172]=185,[176]=186,[180]=187}
+local machineIndex = {[16]=0,[17]=1,[18]=2,[172]=3,[176]=4,[180]=5}
+-- A fixed square crop for each four-pose set in the square projection.
+local motionThumbs = {combat={3,0,122}, cannon={30,39,70}, artillery={34,49,58},
+    boulder={21,17,86}, hook={27,38,77}, judo={9,0,110}}
+-- Square regions enclosing the live idle sprites, including translucent edges.
+local previewCrops = {combat={6,0,115}, cannon={31,40,65}, artillery={40,57,48},
+    boulder={22,21,84}, hook={32,37,74}, judo={10,12,100}}
 local scenarioArt={convoy=54,trainEast=54,trainWest=55,wagonEast=56,wagonWest=57,rail=58,
     beacon=49,silo=99,turret=50,guard=50,gun=51,mine=52,dam=53,water=38,strike=39,specimen=43,hall=129,hallRuins=130}
 local function winter(s)
@@ -167,6 +185,7 @@ local function startDrag(owner,which)
 end
 
 local function textureSlot(n)
+    if n>=160 then return MACHINE_ART,n-160,8,4 end
     if n>=144 then return BOARD_OVERLAYS,n-144,4,4 end
     if n>=128 then return FINALE_ART,n-128,4,4 end
     if n==13 then return EXPEDITION_ART,0,4,4 end
@@ -182,27 +201,120 @@ local function textureSlot(n)
     return FILE,n,8,4
 end
 
-local function coords(t,n)
-    local source,index,columns,rows=textureSlot(n)
+local function setArtSource(t,source)
     if t.riftSource~=source then
-        t:SetTexture(source,"CLAMP","CLAMP","NEAREST"); t.riftSource=source
+        t:SetTexture(source,"CLAMP","CLAMP","NEAREST")
+        t.riftSource=source
     end
+end
+
+local function setArtCell(t,source,index,columns,rows,mirrored)
+    setArtSource(t,source)
     local col,row=index%columns,math.floor(index/columns)
-    t:SetTexCoord(col/columns,(col+1)/columns,row/rows,(row+1)/rows)
+    local left,right=col/columns,(col+1)/columns
+    if mirrored then left,right=right,left end
+    t:SetTexCoord(left,right,row/rows,(row+1)/rows)
+end
+
+local function artSlot(n,skin)
+    local art=SKIN_ART[skin]
+    if art then
+        local index=(n>=16 and n<=18 and 24+machineIndex[n]) or (n>=160 and n<184 and n-160)
+        if index then return art,index,8,4 end
+    end
+    return textureSlot(n)
+end
+
+local function coords(t,n,mirrored,skin)
+    local source,index,columns,rows=artSlot(n,skin)
+    setArtCell(t,source,index,columns,rows,mirrored)
+end
+
+function I.UnitModel(unit)
+    if not unit then return end
+    if unit.team=="mech" and unit.hp<=0 then return 23 end
+    if unit.team=="obstacle" and unit.hp<=0 then return end
+    return sprite[unit.kind]
+end
+
+local function setArtCrop(t,source,index,columns,rows,box,mirrored)
+    local x=(index%columns)*128+box[1]
+    local y=math.floor(index/columns)*128+box[2]
+    local w,h=columns*128,rows*128
+    local left,right=x/w,(x+box[3])/w
+    if mirrored then left,right=right,left end
+    setArtSource(t,source)
+    t:SetTexCoord(left,right,y/h,(y+box[3])/h)
+end
+
+local function motionThumbnail(t,source,kind,slot,mirrored)
+    setArtCrop(t,source,slot-160,8,4,motionThumbs[kind],mirrored)
+end
+
+function I.SetMachinePreview(t,kind,skin)
+    local box=previewCrops[kind]
+    if not box then return false end
+    local source,index,columns,rows=artSlot(sprite[kind],skin)
+    setArtCrop(t,source,index,columns,rows,box)
+    return true
+end
+
+-- Square-view regions also use the existing Focus atlas. Mark when a region
+-- switches source so it can safely return to Focus on the next board draw.
+function I.ProjectMachine(t,slot,edge,mirrored,skin)
+    if not slot then return false end
+    local art=SKIN_ART[skin]
+    local index=not edge and art and machineIndex[slot]
+    if index then
+        -- Six 64-pixel square-board icons occupy the last two atlas cells.
+        local x=12+math.floor(index/4)*2+index%2
+        local y=6+math.floor((index%4)/2)
+        setArtCell(t,art,y*16+x,16,8,mirrored)
+        return true
+    end
+    if slot<160 then return false end
+    local model=edge and machineOutlines[slot] or (not edge and machineIcons[slot])
+    coords(t,model or slot,mirrored)
+    return true
+end
+
+function I.AttackThumbnail(t,kind,slot,mirrored,skin)
+    motionThumbnail(t,SKIN_ART[skin] or MACHINE_ART,kind,slot,mirrored)
+    t:SetVertexColor(1,1,1)
+    t:Show()
+end
+
+function I.AttackPose(kind,t,contact)
+    local base=motion[kind]
+    if not base then return end
+    local pose=t<0.035 and 0 or t<contact and 1 or t<contact+0.20 and 2 or t<0.95 and 3 or 0
+    return base+pose
+end
+
+function I.SetMachineIcon(t,kind,skin)
+    if not motion[kind] then return false end
+    local slot=sprite[kind]
+    local art=SKIN_ART[skin]
+    if art then
+        if slot<160 then setArtCell(t,art,27+machineIndex[slot],8,4)
+        else motionThumbnail(t,art,kind,slot) end
+    elseif not I.ProjectMachine(t,slot) then
+        setArtCell(t,UNIT_ART,slot-16+8,4,4)
+    end
+    return true
 end
 
 -- Crop the board art around its subject for the roster and map legend.
-function I.Icon(parent,x,y,w,h,kind)
+function I.Icon(parent,x,y,w,h,kind,skin)
     local t=parent:CreateTexture(nil,"ARTWORK")
     t:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y); t:SetSize(w,h)
     local unit=sprite[kind]
     if kind=="boss" then
         coords(t,131)
+    elseif I.SetMachineIcon(t,kind,skin) or unit and I.ProjectMachine(t,unit) then
+        return t
     elseif unit then
-        local n=unit-16+8
-        local col,row=n%4,math.floor(n/4)
-        t:SetTexture(UNIT_ART,"CLAMP","CLAMP","NEAREST")
-        t:SetTexCoord(col/4,(col+1)/4,row/4,(row+1)/4)
+        setArtCell(t,UNIT_ART,unit-16+8,4,4)
     else
         t:SetTexture(FIELD_ART,"CLAMP","CLAMP","NEAREST")
         t:SetTexCoord(21/512,107/512,68/512,111/512)
@@ -294,9 +406,12 @@ local function setHealth(bar,u)
     end
 end
 
-local function apply(t,n,rgb,alpha)
+local function apply(t,n,rgb,alpha,mirrored,skin)
     if n==nil then t:Hide(); return end
-    if t.riftSlot~=n then coords(t,n); t.riftSlot=n end
+    if t.riftSlot~=n or t.riftMirrored~=mirrored or t.riftSkin~=skin then
+        coords(t,n,mirrored,skin)
+        t.riftSlot,t.riftMirrored,t.riftSkin=n,mirrored,skin
+    end
     if rgb then t:SetVertexColor(rgb[1],rgb[2],rgb[3]) else t:SetVertexColor(1,1,1) end
     t.riftAlpha=alpha or 1
     t:SetAlpha(t.riftAlpha); t:Show()
@@ -351,6 +466,8 @@ local function animationStage(scene,level,viewport)
     local actor=atlas(actorLayer,0,0,"ARTWORK",2)
     local trailer=atlas(trailerLayer,0,0,"ARTWORK",2)
     local focus=atlas(front,0,0,"ARTWORK",0)
+    local ammo=atlas(front,0,0,"ARTWORK",4)
+    ammo:Hide()
     local transition=frameBand(viewport,level+50)
     local sweep=transition:CreateTexture(nil,"OVERLAY")
     sweep:Hide()
@@ -374,7 +491,7 @@ local function animationStage(scene,level,viewport)
     local jets={}
     for i=1,4 do jets[i]=front:CreateTexture(nil,"ARTWORK",nil,1); jets[i]:Hide() end
     return {jets=jets,ground=ground,groundLayer=groundLayer,actor=actor,burning=burning,actorLayer=actorLayer,trailer=trailer,trailerLayer=trailerLayer,
-        focus=focus,bar=bar,order=order,front=front,level=level,particles=particles,used=0,previous=0,
+        focus=focus,ammo=ammo,bar=bar,order=order,front=front,level=level,particles=particles,used=0,previous=0,
         sweep=sweep,transition=transition,threads={},threadCount=0,oldThreadCount=0,hidden={}}
 end
 
@@ -592,15 +709,15 @@ function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     apply(c.fill,(available or incoming) and 24 or nil,available and color or dangerRed,available and 0.30 or 0.24)
     apply(c.range,available and 25 or nil,color,0.72)
     apply(c.selection,(selected or aim) and 25 or nil,aim and gold or selectionColor,1)
-    local model=u and (u.hp<=0 and 23 or sprite[u.kind])
+    local model=I.UnitModel(u)
     local crew=s.scenario and s.scenario.props[p]
     apply(c.crewOutline,selected and crew and outlines[crew.kind] or nil)
     apply(c.unitOutline,selected and u and u.hp>0 and outlines[u.kind] or nil)
-    apply(c.unit,model,u and u.acted and spent or nil)
+    apply(c.unit,model,u and u.acted and spent or nil,nil,nil,u and u.skin)
     if R.WebAt(s,p,u) then
         local house=s.terrain[p]=="building"
         combatCell(c.web,house and 21 or 20)
-        if u and u.kind=="combat" then c.web:SetSize(81,63)
+        if u and (u.kind=="combat" or u.kind=="judo") then c.web:SetSize(81,63)
         elseif u then c.web:SetSize(40,36)
         else c.web:SetSize(house and 62 or 49,house and 55 or 46) end
         c.web:SetAlpha(1)
@@ -615,7 +732,7 @@ function I.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     apply(c.arrow,rank and (27+u.intent.dir) or nil,coral)
     setBadge(c.rank,rank and tostring(rank))
     setBadge(c.silk,u and u.hp>0 and u.silkAnchor and "Нить" or nil)
-    setHealth(c.hp,u)
+    setHealth(c.hp,u and u.team~="obstacle" and u or nil)
     local targetLabel=incoming and #incoming>0 and (#incoming>1 and ("x"..#incoming) or ("!"..incoming[1]))
     if incoming then
         local x,y=I.Center(p)
@@ -675,7 +792,7 @@ function I.ClearAnimation()
     stage.threadCount,stage.oldThreadCount=0,0
     if stage.web then stage.web:SetAlpha(1); stage.web=nil end
     stage.actor:Hide(); stage.burning:Hide(); stage.trailer:Hide(); stage.focus:Hide()
-    stage.ground:Hide(); stage.sweep:Hide()
+    stage.ground:Hide(); stage.sweep:Hide(); stage.ammo:Hide()
     for _,jet in ipairs(stage.jets) do jet:Hide() end
     stage.actor:SetSize(128*CELL_SCALE,128*CELL_SCALE)
     stage.actor.riftSlot=nil
@@ -737,9 +854,11 @@ local function beginFrame(frame)
     if e.kind=="web" then stage.web=I.cells[e.to].web end
     if u then
         stage.unit=u
-        stage.model=(u.hp<=0 and u.team=="mech") and 23 or sprite[u.kind]
+        stage.model=I.UnitModel(u)
         concealUnit(display,display.units[u.id])
-        stage.health=(e.kind=="impact" or e.kind=="collision") and new.units[u.id] or u
+        if u.team~="obstacle" then
+            stage.health=(e.kind=="impact" or e.kind=="collision") and new.units[u.id] or u
+        end
     end
     if e.kind=="move" or e.kind=="push" or e.kind=="supportMove" then
         local path={e.from}
@@ -751,8 +870,9 @@ local function beginFrame(frame)
     end
 end
 
-local function projectActor(x,y,lift,alpha,tint)
-    if not stage.model or not x then return end
+local function projectActor(x,y,lift,alpha,tint,pose,mirrored)
+    local model=pose or stage.model
+    if not model or not x then return end
     -- Interleave the mover with the stationary depth bands. Its band follows
     -- its feet, even when it jumps above an obstacle or flies into a new row.
     local depth=math.max(0,math.min(14,math.floor(y/HALF_H-0.5)))
@@ -764,7 +884,7 @@ local function projectActor(x,y,lift,alpha,tint)
     local t=stage.actor
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT",stage.actorLayer,"TOPLEFT",x-64*CELL_SCALE,-(y-lift-90*CELL_SCALE))
-    apply(t,stage.model,tint,alpha)
+    apply(t,model,tint,alpha,mirrored,stage.unit and stage.unit.skin)
     if stage.unit and stage.unit.burning then
         local flame=stage.burning
         local scale=CELL_SCALE*0.77
@@ -811,10 +931,31 @@ local heat={1,0.71,0.36}
 local whiteHot={1,0.91,0.66}
 local wound={1,0.62,0.46}
 
+-- The procedural cable is shared by the launch and the pull beats. Rock
+-- projectiles and the loose grapple head are small slots in MachineMotion.
+local fleck,drawMachineAmmo
+local steelLight,steelDark={0.78,0.83,0.79},{0.23,0.28,0.32}
+local crystalGlow={0.55,0.93,0.98}
+
+local function tether(ax,ay,bx,by,slack)
+    local distance=math.sqrt((bx-ax)^2+(by-ay)^2)
+    local count=math.max(1,math.ceil(distance/5))
+    for j=0,count do
+        local f=j/count
+        local x,y=mix(ax,bx,f),mix(ay,by,f)+4*slack*f*(1-f)
+        fleck(x,y,6,3,steelDark,0.97)
+        fleck(x,y-1,4,1,steelLight,0.97)
+    end
+end
+
 local function track(t,pushed)
     local path=stage.path
     if not path or #path==0 then return end
-    local progress=pushed and (1-(1-t)^2) or smooth(t)
+    local event=stage.frame.event
+    local style=event.style
+    local grapple=style=="hookPull" or style=="hookSelf"
+    local thrown=style=="judoThrow"
+    local progress=pushed and not grapple and not thrown and (1-(1-t)^2) or smooth(t)
     local distance=progress*(#path-1)
     local i=math.min(#path-1,math.floor(distance))+1
     local x,y=I.Center(path[i])
@@ -822,9 +963,33 @@ local function track(t,pushed)
     local f=distance-i+1
     x,y=mix(x,nx,f),mix(y,ny,f)
     local u=stage.unit
-    local lift=pushed and 4*math.sin(pi*t) or math.abs(math.sin(distance*pi))*(u and u.flying and 3 or 1.8)
+    local lift=thrown and 38*math.sin(pi*t) or
+        (pushed and 4*math.sin(pi*t) or math.abs(math.sin(distance*pi))*(u and u.flying and 3 or 1.8))
+    local pose,mirrored
+    if style=="hookSelf" then
+        pose=motion.hook+2
+        local first,last=I.Center(path[1]),I.Center(path[#path])
+        mirrored=last>first
+    end
     local alpha=(u and u.team=="enemy" and u.hp<=0) and 0.65 or 1
-    projectActor(x,y,lift,alpha)
+    projectActor(x,y,lift,alpha,nil,pose,mirrored)
+    if grapple then
+        local source=event.sourceId and stage.frame.before.units[event.sourceId]
+        local anchor=event.anchor and event.anchor or source and source.pos
+        if style=="hookPull" and source then anchor=source.pos end
+        local ax,ay=I.Center(anchor)
+        if ax then
+            local sx,sy,bx,by=ax,ay-18,x,y-18-lift
+            if style=="hookSelf" then sx,sy,bx,by=x,y-18-lift,ax,ay-12 end
+            tether(sx,sy,bx,by,2*(1-t))
+            drawMachineAmmo(hookSlot,bx,by,0.75,bx<sx)
+        end
+    elseif thrown then
+        particle(7,x,y-lift-8,20,0.72*math.sin(pi*t),whiteHot)
+        if t>0.72 then
+            particle(5,x,y+2,18+18*t,clamp((t-.72)*3.2))
+        end
+    end
     if pushed then
         particle(5,x,y+2,22+12*t,0.70*math.sin(pi*t))
     elseif u and not u.flying and #path>1 then
@@ -833,7 +998,8 @@ local function track(t,pushed)
 end
 
 local function trajectory(style,ax,ay,bx,by,t)
-    local arc=style=="artillery" and (32+0.15*math.abs(bx-ax)+0.12*math.abs(by-ay)) or 0
+    local arched=style=="artillery" or style=="boulder"
+    local arc=arched and (32+0.15*math.abs(bx-ax)+0.12*math.abs(by-ay)) or 0
     return mix(ax,bx,t),mix(ay,by,t)-4*t*(1-t)*arc
 end
 
@@ -843,32 +1009,57 @@ local function strike(e,t)
     if not x or not tx then return end
     local style=e.style
     local dx,dy=tx-x,ty-y
-    if style=="melee" or style=="sting" then
-        local contact=timing.melee
+    local unit=stage.unit
+    local machine=unit and unit.team=="mech" and not e.crew and unit.kind
+    local tint=e.mode=="charged" and crystalGlow or nil
+    if style=="hook" then
+        local flight=clamp((t-timing.hook)/0.70)
+        local alpha=clamp((1-t)*4)
+        local bounce=2*math.sin(pi*flight)
+        local pose=I.AttackPose(machine,t,timing.hook)
+        projectActor(x,y,0,1,nil,pose,dx>0)
+        if t>=timing.hook then
+            local length=math.max(1,math.sqrt(dx*dx+dy*dy))
+            local ax,ay=x+11*dx/length,y-17
+            local px,py=mix(ax,tx,flight),mix(ay,ty-18,flight)-bounce
+            tether(ax,ay,px,py,3*(1-flight))
+            drawMachineAmmo(hookSlot,px,py,0.9,dx<0)
+            if flight>=0.84 then particle(3,px,py,14,alpha,tint or whiteHot) end
+        end
+        return
+    elseif style=="melee" or style=="sting" or style=="judo" then
+        local contact=style=="judo" and timing.judo or timing.melee
         local thrust=t<contact and smooth(t/contact) or 1-smooth((t-contact)/(1-contact))
-        local fraction=style=="sting" and 0.60 or 0.44
-        projectActor(x+dx*fraction*thrust,y+dy*fraction*thrust,3*thrust,1)
+        local fraction=style=="sting" and 0.60 or style=="judo" and 0.17 or 0.44
+        projectActor(x+dx*fraction*thrust,y+dy*fraction*thrust,3*thrust,1,nil,I.AttackPose(machine,t,contact),dx>0 and machine~=false and machine~=nil)
         local swing=clamp(1-math.abs(t-0.46)/0.30)
-        particle(style=="melee" and 6 or 7,tx-dx*0.18,ty-dy*0.18-16,
-            (style=="melee" and 48 or 32)*swing,swing,style=="sting" and sickly or whiteHot)
+        local sweep=style~="sting"
+        particle(sweep and 6 or 7,tx-dx*0.18,ty-dy*0.18-16,
+            (sweep and 48 or 32)*swing,swing,tint or (style=="sting" and sickly or whiteHot))
         return
     end
     local length=math.max(1,math.sqrt(dx*dx+dy*dy))
-    local recoil=clamp(1-math.abs(t-0.17)/0.17)
-    projectActor(x-4*dx/length*recoil,y-4*dy/length*recoil,0,1)
-    local flight=clamp((t-timing.shot)/(1-timing.shot))
-    local ax,ay=x+7*dx/length,y-(style=="artillery" and 31 or 20)
+    local launch=style=="boulder" and timing.boulder or timing.shot
+    local recoil=clamp(1-math.abs(t-launch-0.05)/0.17)
+    projectActor(x-4*dx/length*recoil,y-4*dy/length*recoil,0,1,nil,I.AttackPose(machine,t,launch),dx>0 and machine~=false and machine~=nil)
+    local flight=clamp((t-launch)/(1-launch))
+    local height=style=="boulder" and 39 or style=="artillery" and 31 or 20
+    local ax,ay=x+7*dx/length,y-height
     local by=ty-13
-    local mist=style=="spit" and sickly or heat
-    if t>=timing.shot then
-        particle(2,ax,ay,32,clamp(1-(t-timing.shot)/0.16),mist)
+    local mist=tint or (style=="spit" and sickly or heat)
+    if t>=launch then
+        particle(style=="boulder" and 5 or 2,ax,ay,32,clamp(1-(t-launch)/0.16),mist)
         for trail=3,1,-1 do
             local past=math.max(0,flight-trail*0.043)
             local px,py=trajectory(style,ax,ay,tx,by,past)
             particle(style=="spit" and 1 or 7,px,py,13-trail,0.20+(3-trail)*0.13,mist)
         end
         local px,py=trajectory(style,ax,ay,tx,by,flight)
-        particle(style=="spit" and 1 or 0,px,py,style=="artillery" and 29 or 21,1)
+        if style=="boulder" then
+            drawMachineAmmo(rockSlot,px,py+3,0.80)
+        else
+            particle(style=="spit" and 1 or 0,px,py,style=="artillery" and 29 or 21,1)
+        end
     end
 end
 
@@ -908,6 +1099,15 @@ local function impact(frame,t)
     end
     particle(3,x,y-14,28+38*math.sin(pi*t),clamp((1-t)*2))
     debris(x,y-4,t,e.kind=="collision" and 23 or 30)
+end
+
+drawMachineAmmo=function(slot,x,y,scale,mirrored)
+    local t=stage.ammo
+    scale=CELL_SCALE*scale
+    t:ClearAllPoints()
+    t:SetPoint("TOPLEFT",stage.front,"TOPLEFT",x-64*scale,-(y-90*scale))
+    t:SetSize(128*scale,128*scale)
+    apply(t,slot,nil,1,mirrored)
 end
 
 -- The projection anchor is the foot of the drawn shape (64,90 in its cell).
@@ -1091,7 +1291,7 @@ local function crystalFall(e,t)
     end
 end
 local pheromone={0.80,0.63,0.99}
-local function fleck(x,y,width,height,color,alpha)
+fleck=function(x,y,width,height,color,alpha)
     if alpha<=0 then return end
     stage.threadCount=stage.threadCount+1
     local i=stage.threadCount
@@ -1249,6 +1449,7 @@ function I.Animate(frame,progress)
     if stage.frame~=frame then beginFrame(frame) end
     local e,t=frame.event,clamp(progress)
     stage.used,stage.threadCount=0,0
+    stage.ammo:Hide()
     if e.kind=="crystalFall" then crystalFall(e,t)
     elseif e.kind=="move" or e.kind=="push" or e.kind=="supportMove" then track(t,e.kind=="push" or e.pushed)
     elseif e.kind=="strike" then strike(e,t)

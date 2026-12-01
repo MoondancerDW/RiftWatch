@@ -54,7 +54,7 @@ local function targetKind(s, p)
     if not p then return end
     local unit = R.UnitAt(s, p)
     if unit then
-        if unit.hp <= 0 then return end
+        if unit.hp <= 0 or unit.team=="obstacle" then return end
         return unit.team == "enemy" and "enemy" or "mech"
     end
     if s.buildings[p] then return "house" end
@@ -280,7 +280,9 @@ function R.PlanCrystal(s)
         for i=1,#id do salt=(salt*131+id:byte(i))%2147483647 end
     end
     local draw = {rng = 1+(s.seed*16807+salt-1)%2147483646}
-    if R.Roll(draw, 4) ~= 1 then return end
+    if s.crystalChance~=nil then
+        if not s.crystalRoll or s.crystalRoll>s.crystalChance then return end
+    elseif R.Roll(draw, 4) ~= 1 then return end
     local zones = {{}, {}, {}}
     for p=1,64 do
         local x,y=(p-1)%8+1,math.floor((p-1)/8)+1
@@ -378,7 +380,7 @@ local function enemyStrike(s, enemy, ordinal)
             R.Record(s,{kind="strike",id=enemy.id,from=enemy.pos,to=target,
                 style=attacks[enemy.kind] or "melee",ordinal=ordinal})
         end
-        R.Hit(s,target,R.EnemyDamage(enemy))
+        R.Hit(s,target,R.EnemyDamage(enemy),nil,nil,nil,true)
         if s.phase=="lost" then break end
     end
 end
@@ -464,8 +466,12 @@ function R.EndTurn(s)
             for _,id in ipairs(retreating) do s.units[id].removed=true end
             if s.reputation > 0 then R.Log(s, "Награда за цель: репутация +" .. s.reputation .. ".") end
             if s.pod and s.pod.status == "field" then
+                if s.workshopBattleId and R.Workshop then
+                    R.Workshop.Finish(s)
+                    R.Log(s, s.workshopCrystal=="stored" and "Уцелевший кристалл отправлен в запас." or "Запас кристаллов полон.")
+                end
                 s.pod.status = "missed"
-                R.Log(s, "Кристалл остался на поле.")
+                if not s.workshopBattleId then R.Log(s, "Кристалл остался на поле.") end
             end
         end
         return true

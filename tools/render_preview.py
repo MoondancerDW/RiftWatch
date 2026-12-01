@@ -58,8 +58,12 @@ def solid_region(w, h, color):
 def sprite_region(path, uv, w, h, channels):
     sheet = atlas(path)
     a, b, c, d = uv
-    image = sheet.crop((floor(a * sheet.width), floor(c * sheet.height),
-                        ceil(b * sheet.width), ceil(d * sheet.height)))
+    image = sheet.crop((floor(min(a, b) * sheet.width), floor(min(c, d) * sheet.height),
+                        ceil(max(a, b) * sheet.width), ceil(max(c, d) * sheet.height)))
+    if a > b:
+        image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if c > d:
+        image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
     image = image.resize((w, h), Image.Resampling.NEAREST)
     if any(v != 1 for v in channels):
         image = Image.merge("RGBA", tuple(band.point(lambda x, v=v: round(x * v))

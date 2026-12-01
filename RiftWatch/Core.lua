@@ -174,7 +174,8 @@ local function bind(s)
     RiftWatchDB=db
 end
 
-function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion)
+function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion, options)
+    local previous = R.state
     if seed == nil then
         seed = (time and time() or 1) + math.random(1, 999999)
     end
@@ -221,16 +222,34 @@ function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion)
     for _, entry in ipairs(s.startingEnemies) do R.AddUnit(s, entry.kind, entry.pos, "enemy", entry.elite) end
     R.ScenarioSetup(s)
     R.ObjectiveSetup(s)
+    if R.Workshop then
+        local prepared, reason = R.Workshop.Prepare(s, previous, options)
+        if not prepared then return false, reason end
+        if s.workshopTeam then
+            R.Machines.ApplyTeam(s,s.workshopTeam)
+            for i=1,3 do
+                local u=s.units[i]
+                u.skin=R.Workshop.EquippedSkin(u.kind)
+            end
+        end
+        if s.workshopDeployment then
+            for i, pos in ipairs(s.workshopDeployment) do
+                if not s.deploy[pos] or R.UnitAt(s,pos) then return false, "Расстановка испытания недоступна." end
+                s.units[i].pos = pos
+            end
+        end
+    end
     R.PlanCrystal(s)
     R.RefreshAura(s)
-    R.Log(s, "Разместите три машины в зоне высадки.")
+    R.Log(s, s.trial and "Машины заняли исходные позиции испытания." or "Разместите три машины в зоне высадки.")
     bind(s)
     RiftWatchDB.activeSlotOwner=nil
-    if R.Collection and s.ratingVersion>=5 then R.Collection.PrepareBattle(s) end
+    if R.Collection and not s.trial and s.ratingVersion>=5 then R.Collection.PrepareBattle(s) end
     return s
 end
 
 function R.Deploy(s, id, pos)
+    if s.trial then return false, "В испытании позиции заданы заранее." end
     local u = s.units[id]
     if s.phase ~= "deploy" or not u or u.team ~= "mech" then return false, "Выберите машину для высадки." end
     if not s.deploy[pos] or R.UnitAt(s, pos) then return false, "Нужна свободная клетка зоны высадки." end
@@ -242,6 +261,10 @@ function R.ConfirmDeployment(s)
     if s.phase ~= "deploy" then return false, "Высадка уже завершена." end
     for i = 1, 3 do
         if not s.units[i].pos then return false, "Сначала разместите все три машины." end
+    end
+    if R.Workshop then
+        local committed, reason = R.Workshop.Commit(s)
+        if not committed then return false, reason end
     end
     s.phase = "player"
     R.BeginTurn(s)
@@ -389,7 +412,8 @@ local function restoreRewards(key)
     if not key and (UnitFullName or UnitName) then return false end
     if key and R.FlushDeferredResults then R.FlushDeferredResults(key) end
     local s=R.state
-    if s and R.Collection and (s.ratingVersion or 0)>=5 then
+    if s and R.Workshop and s.pod and s.pod.status=="collected" then R.Workshop.ClaimCrystal(s) end
+    if s and not s.trial and R.Collection and (s.ratingVersion or 0)>=5 then
         R.Collection.PrepareBattle(s)
         if s.pod and s.pod.status=="collected" then R.Collection.GrantCrystal(s) end
     end

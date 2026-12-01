@@ -19,6 +19,10 @@ local descriptions = {
     combat="Силовой кулак наносит 2 урона соседней цели и толкает её на одну клетку.",
     cannon="Снаряд летит по прямой до первой преграды, наносит 1 урон и толкает цель.",
     artillery="Мортира бьёт по прямой через клетку или дальше. 1 урон в центре, толчок четырёх соседей.",
+    boulder="Бросает валун. 2 урона в центре и толчки по бокам. В пустой клетке остаётся камень.",
+    hook="Тянет цель к себе или себя к препятствию. Подтянутый силитид получает 1 урон.",
+    judo="Перебрасывает соседнюю цель через себя. Для броска нужна свободная клетка позади.",
+    boulderRock="Преграда с 1 прочностью. Может перекрыть разлом.",
     firefly="Плюёт по прямой до первой преграды. Другой силитид может принять удар.",
     hornet="Летает над водой и преградами. Жалит соседнюю клетку.",
     scorpion="Бьёт соседнюю клетку и удерживает машину паутиной. Толчок разрывает связь.",
@@ -31,7 +35,21 @@ local weapons={
     artillery="Мортира · навесной огонь\nУрон 1. Дальность 2–7 клеток по прямой, поверх преград. Отталкивает соседей от точки попадания."
 }
 local dirs = {"на север", "на восток", "на юг", "на запад"}
-local rosterOrder = {"combat", "cannon", "artillery"}
+local machineKinds = {"combat","cannon","artillery","boulder","hook","judo"}
+local chargedWeapons = {
+    combat="Разворот · 1 урон. Выжившая цель поворачивает намеченную атаку на 180 градусов.",
+    cannon="Двойной толчок · 1 урон. Выстрел сдвигает цель до двух клеток.",
+    artillery="Безопасный центр · урон в центре 0. Соседи отлетают в четыре стороны.",
+    boulder="Продольная волна · 2 урона в центре. Толчки идут вдоль линии выстрела.",
+    hook="Обратная тяга · танк подтягивается к противнику. Противник остаётся на месте.",
+    judo="Боковой бросок · выберите клетку слева или справа. Урон 0.",
+}
+local trialForKind = {boulder="sluice",hook="convoy",judo="mines"}
+local openWorkshop, showTrial, showUnlock
+local function attackText(s,u)
+    if R.Machines.ChargedMode(s,u) then return chargedWeapons[u.kind] end
+    return weapons[u.kind] or descriptions[u.kind]
+end
 local refresh, showCell, chooseUnit, clickCell, present, newMission, startGame, run, fire
 local redrawOrderTab, updateFocus
 
@@ -171,15 +189,14 @@ local function eligible(s,u)
 end
 
 local function nextUnit(s)
-    for _, kind in ipairs(rosterOrder) do
-        local u = unitNamed(s,"kind",kind)
+    for i=1,3 do
+        local u = s.units[i]
         if eligible(s,u) then return u end
     end
 end
 
 local function clearAim()
-    U.aim = nil
-    U.preview = nil
+    U.aim, U.preview, U.landing, U.landingOptions = nil, nil, nil, nil
 end
 
 local function autoSelect()
@@ -196,7 +213,8 @@ local function tell(txt, bad)
 end
 
 local strikeVerb={melee="наносит удар по", sting="жалит цель на", cannon="стреляет по",
-    spit="плюёт в", artillery="накрывает огнём"}
+    spit="плюёт в", artillery="накрывает огнём", boulder="бросает валун в",
+    hook="цепляет цель на", judo="перебрасывает цель с"}
 local function describeBeat(frame)
     local e=frame.event
     if e.kind=="rewind" then return "Перемотка","Поле возвращается к началу хода." end
@@ -306,7 +324,7 @@ local function play(timeline,after,enemyPhase)
             replay.frame=frame
             replay.title,replay.detail=describeBeat(frame)
             local kind=frame.event.kind
-            local view=(kind=="move" or kind=="push" or kind=="train" or kind=="supportMove" or kind=="fissure" or kind=="rewind" or kind=="arrival" or kind=="web") and frame.before or frame.after
+            local view=(kind=="move" or kind=="push" or kind=="train" or kind=="supportMove" or kind=="fissure" or kind=="rewind" or kind=="arrival" or kind=="web" or kind=="machineMove") and frame.before or frame.after
             if U.view~=view then U.view=view; refresh()
             else playbackPanel(replay) end
         end
@@ -349,7 +367,7 @@ run = function(action, after, ...)
     elseif action==R.EndTurn and R.Replay.Fast() then
         R.Iso.TimeFlash(R.state.phase=="player" and ("Ход "..R.state.turn) or "Бой завершён")
     end
-    if wasOnField and s.pod.status=="collected" then R.Iso.CrystalNotice(s.pod.pos) end
+    if wasOnField and s.pod and s.pod.status=="collected" then R.Iso.CrystalNotice(s.pod.pos) end
     if after then after() end
     refresh()
 end
@@ -389,11 +407,11 @@ end
 
 local function drawCell(s,p,u)
     local occupant=R.UnitAt(s,p)
-    local available=not U.playing and (U.options[p] or (s.phase=="deploy" and s.deploy[p] and not occupant))
+    local available=not U.playing and (U.options[p] or (s.phase=="deploy" and not s.trial and s.deploy[p] and not occupant))
     local defeated=s.phase=="lost" and not U.playing
     local crew=U.mode=="support" and U.supportFrom
     local action=U.mode=="support" and (crew and U.supportOrder or "attack") or U.mode
-    R.Iso.Draw(s,p,occupant,action,available,not defeated and not U.playing and (crew and crew==p or not crew and u and u.pos==p),U.aim==p,
+    R.Iso.Draw(s,p,occupant,action,available,not defeated and not U.playing and (crew and crew==p or not crew and u and u.pos==p),U.aim==p or U.landing==p,
         not defeated and U.threat[p],not defeated and occupant and U.order[occupant.id],not defeated and U.emerging[p],defeated)
 end
 
@@ -437,8 +455,18 @@ local function redrawResult(s, visible)
         panel.victory:Hide()
     end
     panel.state=s
-    put(panel.note,string.format("Репутация +%d",s.reputation or 0),muted)
+    local first,second=R.Workshop.TrialResult(s)
+    put(panel.note,s.trial and (s.phase=="won" and first and second and "Испытание пройдено" or "Испытание можно повторить")
+        or string.format("Репутация +%d",s.reputation or 0),muted)
     put(panel.history,score.approximate and "Очки до обновления неполные." or "",brass)
+    local rewards=s.skinUnlocks
+    panel.skinUnlocks=rewards
+    toggle(panel.skinReward,rewards~=nil)
+    toggle(panel.note,rewards==nil)
+    if rewards then
+        put(panel.skinReward.caption,#rewards==1 and "Новый облик" or "Новые облики")
+        styleButton(panel.skinReward,true,true)
+    end
 end
 
 local function redrawSide(s,u)
@@ -463,7 +491,7 @@ local function redrawSide(s,u)
     end
     put(U.seedTag.caption,"Код  "..s.seed)
     local difficulty=R.Difficulty(s)
-    put(U.difficulty,difficulty.name,difficulty.color)
+    put(U.difficulty,s.trial and "Испытание" or difficulty.name,s.trial and brass or difficulty.color)
     local tasks=R.ObjectiveReport and R.ObjectiveReport(s) or {}
     local legacy=not R.UsesOriginalObjectives(s)
     toggle(U.bonus,legacy and #tasks==0 and not U.showOrders and not ended)
@@ -477,7 +505,12 @@ local function redrawSide(s,u)
     toggle(U.planList,planning)
     toggle(U.tasks,not ended and not planning and #tasks>0)
     toggle(U.squadHeading,not planning)
-    toggle(U.weaponHead,not planning); toggle(U.weapon,not planning)
+    local charged=player and not planning and not U.playing and U.mode~="support" and u and R.Machines.IsCharged(s,u.id)
+    toggle(U.weaponHead,not planning and not charged); toggle(U.weapon,not planning)
+    for modeKey,b in pairs(U.attackModes) do
+        toggle(b,charged)
+        if charged then styleButton(b,eligible(s,u),(u.attackMode or "normal")==modeKey) end
+    end
     if not ended then
         styleButton(U.squadTab,true,not planning)
         styleButton(U.initiativeTab,true,planning)
@@ -502,12 +535,15 @@ local function redrawSide(s,u)
     local hasSupport=s.scenarioId=="reservists" or s.scenarioId=="battery"
     toggle(U.support,hasSupport and not planning)
     if hasSupport then styleButton(U.support,not U.playing and R.ScenarioCanSupport(s),U.mode=="support") end
-    for i,kind in ipairs(rosterOrder) do
-        local row,mech = U.rows[i],unitNamed(s,"kind",kind)
+    for i,row in ipairs(U.rows) do
+        local mech = s.units[i]
         toggle(row,not planning)
         if mech then
+            for kind,icon in pairs(row.icons) do toggle(icon,kind==mech.kind) end
+            R.Iso.SetMachineIcon(row.icons[mech.kind],mech.kind,mech.skin)
             local status,color = squadStatus(s,mech)
-            put(row.title,R.Names[kind],mech.hp>0 and paper or muted)
+            local primed=R.Machines.IsCharged(s,mech.id)
+            put(row.title,R.Names[mech.kind],mech.hp>0 and (primed and crystalBlue or paper) or muted)
             put(row.sub,status,color); put(row.hp,mech.hp.." / "..mech.maxHp,mech.hp>0 and mint or dim)
             tint(row.fill,u==mech and {0.13,0.27,0.27} or raised)
             tint(row.flag,u==mech and mint or seam)
@@ -522,10 +558,11 @@ local function redrawSide(s,u)
     put(U.weaponHead,ended and (won and "Район удержан" or "Район потерян") or (u and R.Names[u.kind] or "Отряд"))
     local desc = ended and (won and ("Потери "..(s.losses or 0).." из "..(s.maxLosses or 3)..". Репутация +"..(s.reputation or 0)..".")
         or ((s.losses or 0)>=(s.maxLosses or 3) and "Потери среди жителей достигли предела." or "Рубеж обороны пал. Отряд покидает район."))
-        or (u and descriptions[u.kind] or "Все доступные машины выполнили свои приказы.")
+        or (u and (charged and attackText(s,u) or descriptions[u.kind]) or "Все доступные машины выполнили свои приказы.")
     if ended and s.pod then
         local status=s.pod.status
         if status=="collected" then desc=desc.." Кристалл взят."
+        elseif s.workshopCrystal=="stored" then desc=desc.." Уцелевший кристалл в запасе."
         elseif status=="missed" or status=="secured" then desc=desc.." Кристалл остался на поле."
         elseif status=="destroyed" then desc=desc.." Кристалл разбит." end
     end
@@ -551,24 +588,28 @@ local function redrawSide(s,u)
         styleButton(U.repair,false,false)
     end
     if U.aim then
-        put(U.action.caption,"Подтвердить удар  ·  "..posName(U.aim))
+        put(U.action.caption,U.landingOptions and not U.landing and "Выберите клетку броска"
+            or ("Подтвердить удар  ·  "..posName(U.landing or U.aim)))
     elseif deploy then
         local left=readyCount(s)
         put(U.action.caption,left==0 and "Начать бой" or ("Высадите отряд  ·  "..(3-left).." / 3"))
     elseif player then put(U.action.caption,"Завершить ход")
     else put(U.action.caption,"Новая игра") end
-    styleButton(U.action,not deploy or readyCount(s)==0,true)
+    styleButton(U.action,(not deploy or readyCount(s)==0) and (not U.landingOptions or U.landing~=nil),true)
     put(U.reset.caption,ended and "Повторить эту карту" or (s.resetUsed and "Перемотка использована" or "Вернуть начало хода"))
     styleButton(U.reset,ended or (player and not s.resetUsed),false)
     local hint
-    if U.aim then
+    if U.landingOptions then
+        hint=U.landing and ("Бросок на "..posName(U.landing)..". Щёлкните ещё раз или подтвердите приказ.")
+            or "Выберите одну из подсвеченных клеток для бокового броска."
+    elseif U.aim then
         hint="Цель "..posName(U.aim)..". Повторный щелчок подтверждает удар. ПКМ отменяет прицел."
     elseif U.mode=="support" and not ended then
         if not crew then hint="Выберите расчёт или щёлкните по подсвеченному врагу, чтобы навести орудие."
         elseif U.supportOrder=="move" then hint="Выберите клетку для движения или нажмите «Орудие», чтобы стрелять с места."
         else hint="Выберите подсвеченную цель для выстрела. ПКМ снимает выбор." end
     elseif deploy then
-        hint=readyCount(s)==0 and "Проверьте позиции. Выберите машину для перестановки или нажмите «Начать бой»."
+        hint=s.trial and "Расстановка задана условиями испытания." or readyCount(s)==0 and "Проверьте позиции. Выберите машину для перестановки или нажмите «Начать бой»."
             or (u and u.pos and "Выберите свободную бирюзовую клетку, чтобы переставить машину." or "Щёлкните по клетке с бирюзовой меткой для высадки.")
     elseif ended then
         hint="Ход боя и результат сохранены в журнале миссии."
@@ -585,7 +626,9 @@ refresh = function()
     effects(s)
     local u = selected()
     U.options = {}
-    if not U.playing and s.phase=="player" and U.mode=="support" then
+    if U.landingOptions and not U.playing then
+        U.options=U.landingOptions
+    elseif not U.playing and s.phase=="player" and U.mode=="support" then
         U.options=U.supportFrom and U.supportOrder=="move" and R.ScenarioSupportMoves(s,U.supportFrom)
             or R.ScenarioSupportTargets(s,U.supportFrom)
     elseif not U.playing and s.phase=="player" and eligible(s,u) then
@@ -594,6 +637,7 @@ refresh = function()
     for p=1,64 do drawCell(s,p,u) end
     redrawSide(s,u)
     updateFocus(s)
+    if not U.playing and not activeGame(s) and not U.scrim:IsShown() then showUnlock() end
     if not U.playing and U.hover and U.frame:IsShown() and not U.scrim:IsShown() then
         local hovered=R.UnitAt(s,U.hover)
         if not (U.showOrders and hovered and hovered.team=="enemy") then showCell(U.hover,R.Iso.input) end
@@ -652,6 +696,7 @@ showCell = function(p,c)
         if occupant.elite then tipline("Элитный силитид. Урон атаки: "..R.EnemyDamage(occupant)..".",ember) end
         if occupant.boosted then tipline("Аура вестника роя: +1 к текущей и максимальной прочности.",brass) end
         if occupant.team=="mech" then tipline("Запас хода: "..occupant.move..".",muted) end
+        if occupant.armor then tipline("Броня поглощает 1 урон от оружия и столкновений.",muted) end
         if occupant.pos and R.IsWebbed(s,occupant) then tipline("Удерживается паутиной.",ember) end
         if occupant.burning then tipline("Горит.",ember) end
         if occupant.intent and U.order[occupant.id] then
@@ -682,7 +727,7 @@ showCell = function(p,c)
         tipline(terrain=="building" and "Жилой квартал в огне." or "На месте разрушенного квартала горят обломки.",ember)
     elseif s.fire[p] then tipline("Клетка горит.",ember) end
     if s.smoke[p] then tipline("Дым глушит оружие.",muted) end
-    if s.phase=="deploy" and s.deploy[p] and not occupant then tipline("Зона высадки.",mint) end
+    if s.phase=="deploy" and not s.trial and s.deploy[p] and not occupant then tipline("Зона высадки.",mint) end
     if U.mode=="support" and occupant and occupant.team=="mech" then
         tipline("Щёлкните, чтобы выбрать боевую машину.",mint)
     elseif U.mode=="support" and U.options[p] and not switchesSupportSelection(s,p,occupant) then
@@ -695,9 +740,10 @@ showCell = function(p,c)
         tipline(moving and "Щёлкните для перемещения расчёта."
             or (U.aim==p and "Щёлкните ещё раз, чтобы атаковать." or "Щёлкните, чтобы навести орудие."),mint)
     elseif U.mode=="attack" and U.options[p] and u then
-        local prediction = R.Preview(s,u.id,p)
-        tipline("Прогноз",brass); tipline(prediction,paper)
-        tipline(U.aim==p and "Щёлкните ещё раз, чтобы атаковать." or "Щёлкните, чтобы навести орудие.",mint)
+        local prediction = U.landingOptions and R.Preview(s,u.id,U.aim,p) or R.Preview(s,u.id,p)
+        tipline("Прогноз",brass); tipline(prediction or "Выберите клетку приземления.",paper)
+        tipline((U.aim==p or U.landing==p) and "Щёлкните ещё раз, чтобы атаковать."
+            or U.landingOptions and "Щёлкните, чтобы выбрать клетку броска." or "Щёлкните, чтобы навести орудие.",mint)
     end
     GameTooltip:Show()
 end
@@ -735,6 +781,7 @@ local function hideDialog()
     U.input:ClearFocus()
     U.copyInput:ClearFocus()
     U.leadersPage:Hide()
+    if U.workshop then U.workshop:Hide() end
     U.scrim:Hide()
 end
 
@@ -811,6 +858,7 @@ local function openLeaders()
     R.Iso.Release(); GameTooltip:Hide()
     U.input:ClearFocus()
     U.picker:Hide(); U.general:Hide()
+    if U.workshop then U.workshop:Hide() end
     tint(U.shade,ink,R.state and 0.93 or 1)
     U.scrim:Show(); m:Show()
     redrawLeaders()
@@ -832,10 +880,26 @@ local function modalButton(b,txt,fn)
     end
 end
 
+local function sizePrompt(height, width)
+    local f=U.general
+    f:SetSize(568,height)
+    f.back:SetHeight(height)
+    f.panel:SetHeight(height-2)
+    U.dialogBody:SetSize(width or 516,height-124)
+    for i,b in ipairs({U.dismiss,U.alt,U.confirm}) do
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT",f,"TOPLEFT",24+(i-1)*168,-(height-56))
+    end
+end
+
 present = function(title,body)
     if U.playing then return end
+    sizePrompt(438)
+    for _,picture in pairs(U.unlockPictures) do picture:Hide() end
     R.Iso.Release(); GameTooltip:Hide()
-    U.leadersPage:Hide(); U.scrim:Show(); U.picker:Hide(); U.general:Show(); tint(U.shade,ink,R.state and 0.9 or 1)
+    U.leadersPage:Hide(); U.scrim:Show(); U.picker:Hide(); U.general:Show()
+    if U.workshop then U.workshop:Hide() end
+    tint(U.shade,ink,R.state and 0.9 or 1)
     put(U.dialogTitle,title); put(U.dialogBody,body)
     U.dialogBody:Show()
     U.orderScroll:Hide()
@@ -1010,10 +1074,12 @@ updateFocus=function(s,follow)
     local focus,buildings
     if s.phase=="player" and not U.playing and not U.scrim:IsShown() then
         local hovered=U.hover and R.UnitAt(s,U.hover)
-        focus=U.hoverRowId or (hovered and hovered.team=="enemy" and hovered.hp>0 and hovered.id)
+        local aimed=U.landingOptions and U.aim and R.UnitAt(s,U.aim)
+        focus=U.hoverRowId or (aimed and aimed.team=="enemy" and aimed.id)
+            or (hovered and hovered.team=="enemy" and hovered.hp>0 and hovered.id)
         local machine=selected()
         local aim=U.aim
-        if U.hover and not U.hoverRowId then
+        if U.hover and not U.hoverRowId and not U.landingOptions then
             if U.mode=="attack" and U.options[U.hover] then aim=U.hover
             elseif U.mode=="move" and hovered and hovered.team=="enemy" then aim=U.hover
             elseif U.mode=="support" then
@@ -1023,7 +1089,10 @@ updateFocus=function(s,follow)
         end
         if aim then
             if U.mode=="support" then buildings=R.PreviewSupportBuildings(s,U.supportFrom,aim)
-            elseif machine then buildings=R.PreviewBuildings(s,machine.id,aim) end
+            elseif machine then
+                local landing=U.landingOptions and U.options[U.hover] and U.hover or U.landing
+                buildings=R.PreviewBuildings(s,machine.id,aim,landing)
+            end
         end
     end
     R.Iso.SetFocus(s,focus,buildings)
@@ -1093,9 +1162,9 @@ local function buildOrderTab(f)
     list:Hide()
 end
 
-startGame = function(seed,id,difficulty)
+startGame = function(seed,id,difficulty,options)
     local previous=R.state
-    local s,reason=R.New(seed,id,difficulty)
+    local s,reason=R.New(seed,id,difficulty,nil,nil,options or {workshop=true})
     if not s then
         newMission(seed,id,difficulty)
         put(U.pickNote,reason or "Не удалось начать миссию.",ember)
@@ -1105,6 +1174,10 @@ startGame = function(seed,id,difficulty)
     U.note=nil; U.bad=nil
     hideDialog()
     R.Iso.ResetCamera()
+    if s.trial then
+        run(R.ConfirmDeployment,autoSelect)
+        return true
+    end
     local usesArrival=R.UsesOriginalObjectives(s)
     if usesArrival and not R.Replay.Fast() then
         play(R.Replay.Arrival(previous,s))
@@ -1164,6 +1237,8 @@ local function chooseScenario(id)
     put(U.pickGoal,introduction and "Удержите поселение до конца четвёртого хода."
         or (spec and ("Задача: "..spec.objective) or "Код района позволяет повторить тот же выбор и начальную расстановку."))
     put(U.pickTurns,spec and (introduction and ("Вводная миссия  ·  "..spec.turns.." хода") or ("Ходов: "..spec.turns)) or "")
+    local trial=R.Workshop.Status(U.scenarioId)
+    toggle(U.trialButton,trial=="available")
     for key,b in pairs(U.mapButtons) do
         local enabled=key=="random" or not R.CanStartScenario or R.CanStartScenario(key)
         styleButton(b,enabled,key==U.scenarioId)
@@ -1179,7 +1254,7 @@ end
 newMission = function(prefill,id,difficulty)
     if U.playing then return end
     R.Iso.Release(); GameTooltip:Hide()
-    U.leadersPage:Hide(); U.scrim:Show(); U.general:Hide(); U.picker:Show(); tint(U.shade,ink,R.state and 0.93 or 1)
+    U.leadersPage:Hide(); U.workshop:Hide(); U.scrim:Show(); U.general:Hide(); U.picker:Show(); tint(U.shade,ink,R.state and 0.93 or 1)
     U.copyInput:ClearFocus()
     U.unlockEntered=nil
     U.input:ClearFocus(); U.input:SetText(prefill and tostring(prefill) or "")
@@ -1190,6 +1265,34 @@ newMission = function(prefill,id,difficulty)
     toggle(U.repeatCode,R.state)
     U.scenarioId=id or (R.state and "random" or "defense")
     chooseDifficulty(difficulty or R.Difficulty(R.state).id)
+end
+
+showTrial=function()
+    local draft, why=R.Workshop.Start(U.scenarioId)
+    if not draft then put(U.pickNote,why,ember); return end
+    local spec=draft.trial
+    local crew={}
+    for i,kind in ipairs(spec.team) do crew[i]=R.Names[kind].." · "..posName(spec.deployment[i]) end
+    local note=activeGame(R.state) and "\n\nТекущий бой будет заменён." or ""
+    present(spec.title, spec.description.."\n\n"..spec.objective.."\n\n"..table.concat(crew,"\n")..note)
+    sizePrompt(292)
+    modalButton(U.dismiss,"К выбору карты",function() newMission(nil,draft.scenarioId,U.nextDifficulty) end)
+    modalButton(U.confirm,"Начать испытание",function() startGame(draft.seed,draft.scenarioId,draft.difficulty,draft) end)
+end
+
+showUnlock=function()
+    local spec=R.Workshop.Notice()
+    if not spec then return end
+    present("Доступна новая машина",R.Names[spec.machine].." теперь доступен для выбора.\n\n"..spec.description..
+        "\n\nДобавьте машину в отряд перед следующей миссией.")
+    sizePrompt(278,362)
+    U.unlockPictures[spec.machine]:Show()
+    modalButton(U.dismiss,"Закрыть",function()
+        R.Workshop.DismissNotice(spec.id); hideDialog(); refresh()
+    end)
+    modalButton(U.confirm,"Настроить отряд",function()
+        R.Workshop.DismissNotice(spec.id); openWorkshop()
+    end)
 end
 
 local function launchMap()
@@ -1235,6 +1338,8 @@ local function buildPicker(scrim)
     rect(m,0,0,740,477,seam); rect(m,1,1,738,475,panel,"BORDER"); rect(m,1,1,738,3,brass,"ARTWORK")
     put(inscribe(m,20,14,421,29,23,paper),"Выбор карты")
     U.pickNotice=inscribe(m,21,43,694,21,13,muted)
+    U.trialButton=button(m,447,17,125,31,"Испытание",showTrial)
+    button(m,582,17,138,31,"Отряд",function() openWorkshop() end)
     U.mapButtons={}
     local function option(index,id,name)
         local x,y=20+(index%2)*201,77+math.floor(index/2)*53
@@ -1388,9 +1493,14 @@ local function buildDialog(f)
     local m=CreateFrame("Frame",nil,scrim)
     U.general=m
     m:SetSize(568,438); m:SetPoint("CENTER",scrim,"CENTER")
-    rect(m,0,0,568,438,seam)
-    rect(m,1,1,566,436,panel,"BORDER")
+    m.back=rect(m,0,0,568,438,seam)
+    m.panel=rect(m,1,1,566,436,panel,"BORDER")
     rect(m,1,1,566,3,brass,"ARTWORK")
+    U.unlockPictures={}
+    for _,id in ipairs({"boulder","hook","judo"}) do
+        local icon=R.Iso.Icon(m,398,80,142,125,id)
+        U.unlockPictures[id]=icon; icon:Hide()
+    end
     U.dialogTitle=inscribe(m,23,19,515,34,24,paper)
     U.dialogBody=inscribe(m,25,65,516,289,14,paper); U.dialogBody:SetJustifyV("TOP")
     U.orderScroll=CreateFrame("Frame","RiftWatchOrderScroll",m)
@@ -1419,6 +1529,11 @@ local function buildDialog(f)
     styleButton(U.confirm,true,true)
     buildPicker(scrim)
     buildLeaders(scrim)
+    R.BuildWorkshopDialog(scrim,{U=U, rect=rect, inscribe=inscribe, put=put, button=button, style=styleButton,
+        toggle=toggle, addTip=addTip, hide=hideDialog, redraw=refresh, returnToPicker=newMission, colors={ink=ink,panel=panel,raised=raised,
+        seam=seam,brass=brass,paper=paper,muted=muted,mint=mint,ember=ember,blue=crystalBlue,dim=dim},
+        kinds=machineKinds, attacks=descriptions, charged=chargedWeapons, trialForKind=trialForKind})
+    openWorkshop=U.workshop.Open
     scrim:Hide()
 end
 
@@ -1437,16 +1552,24 @@ local function makeRoster(f,i)
     local b=CreateFrame("Button",nil,f)
     b:SetSize(w,h); b:SetPoint("TOPLEFT",f,"TOPLEFT",x,-y)
     b.fill=rect(b,0,0,w,h,raised); b.flag=rect(b,0,0,3,h,seam,"BORDER")
-    R.Iso.Icon(b,6,1,40,36,rosterOrder[i])
+    b.icons={}
+    for _,kind in ipairs(machineKinds) do
+        local icon=R.Iso.Icon(b,6,1,40,36,kind)
+        b.icons[kind]=icon; icon:Hide()
+    end
     b.title=inscribe(b,49,2,174,18,14,paper)
     b.sub=inscribe(b,49,19,181,16,11,muted)
     b.hp=inscribe(b,226,8,42,20,13,mint,"RIGHT")
     local hi=b:CreateTexture(nil,"HIGHLIGHT"); hi:SetAllPoints(); hi:SetColorTexture(1,1,0.8,0.08)
     b:SetScript("OnClick",function()
-        local u=unitNamed(R.state,"kind",rosterOrder[i])
+        local u=R.state and R.state.units[i]
         if u then chooseUnit(u.id) end
     end)
-    addTip(b,R.Names[rosterOrder[i]],descriptions[rosterOrder[i]])
+    b:SetScript("OnEnter",function(self)
+        local u=R.state and R.state.units[i]
+        if u then shortTip(self,R.UnitName(u),attackText(R.state,u)) end
+    end)
+    b:SetScript("OnLeave",function() GameTooltip:Hide() end)
     return b
 end
 
@@ -1627,6 +1750,17 @@ local function buildBattleReport(f)
         scroll(reset and 0 or self.offset)
     end
     report.note=inscribe(report,9,316,143,31,12,muted)
+    report.skinReward=button(report,9,318,143,25,"Новый облик",function()
+        openWorkshop(true,report.skinUnlocks[1].kind)
+    end)
+    addTip(report.skinReward,"Награды за героик",function()
+        local text={}
+        for i,reward in ipairs(report.skinUnlocks or {}) do
+            text[i]=R.Names[reward.kind].." — "..R.Workshop.SkinNames[reward.skin]
+        end
+        return table.concat(text,"\n")
+    end)
+    report.skinReward:Hide()
     report.history=inscribe(report,9,52,206,12,10,brass)
     report.victory=buildVictoryBanner(f)
     report:Hide()
@@ -1792,6 +1926,16 @@ local function build()
     U.rows={}
     for i=1,3 do U.rows[i]=makeRoster(f,i) end
     U.weaponHead=inscribe(f,SIDE+13,344,274,21,15,paper)
+    U.attackModes={}
+    for i,key in ipairs({"normal","charged"}) do
+        local b=button(f,SIDE+12+(i-1)*142,344,134,21,key=="normal" and "Обычная атака" or "Кристалл",function()
+            local mech=selected()
+            if not mech or U.playing then return end
+            local ok,reason=R.Machines.SetAttackMode(R.state,mech.id,key)
+            if ok then mode("attack") else tell(reason,true) end
+        end)
+        U.attackModes[key]=b; b:Hide()
+    end
     U.weapon=inscribe(f,SIDE+13,366,272,43,13,muted); U.weapon:SetJustifyV("TOP")
     U.move=button(f,SIDE+12,411,134,29,"Движение",function()
         if U.mode=="support" and U.supportFrom then selectCrew(U.supportFrom,"move") else mode("move") end
@@ -1806,7 +1950,7 @@ local function build()
             return description
         end
         local mech=selected()
-        return mech and weapons[mech.kind] or "Выберите машину в отряде, чтобы посмотреть параметры её орудия."
+        return mech and attackText(R.state,mech) or "Выберите машину в отряде, чтобы посмотреть параметры её орудия."
     end)
     U.undo=button(f,SIDE+12,445,134,29,"Отменить шаг",function()
         if U.mode=="support" and U.supportFrom then
@@ -1837,8 +1981,9 @@ local function build()
     U.reset=button(f,SIDE+12,561,276,24,"Вернуть начало хода",resetTurn)
     U.orderButtons={U.move,U.fire,U.undo,U.repair,U.reset}
     rect(f,16,602,W-32,1,seam,"ARTWORK")
-    U.feed=inscribe(f,20,607,W-236,20,12,muted)
+    U.feed=inscribe(f,20,607,W-316,20,12,muted)
     U.feed:SetWordWrap(false)
+    U.pauseButtons[#U.pauseButtons+1]=button(f,W-274,605,66,24,"Отряд",function() openWorkshop() end)
     U.pauseButtons[#U.pauseButtons+1]=button(f,W-202,605,79,24,"Книги",openBooks)
     U.pauseButtons[#U.pauseButtons+1]=button(f,W-115,605,92,24,"Журнал",function() openLog() end)
     U.result=buildBattleReport(f)
@@ -1866,6 +2011,9 @@ SlashCmdList.RIFTWATCH=function(msg)
     if msg=="" and U.frame:IsShown() then U.frame:Hide(); return end
     if U.playing then return end
     local key=R.CharacterKey()
+    if msg=="отряд" or msg=="squad" then
+        U.frame:Show(); openWorkshop(); return
+    end
     if msg=="books" or msg=="книги" then
         U.frame:Show()
         openBooks()
@@ -1916,13 +2064,27 @@ fire = function()
         return
     end
     local u = selected()
-    if u and U.aim then run(R.Attack,autoSelect,u.id,U.aim) end
+    if u and U.aim then
+        if U.landingOptions and not U.landing then tell("Выберите клетку броска.",true)
+        else run(R.Attack,autoSelect,u.id,U.aim,U.landing) end
+    end
 end
 
 local function aimAt(p,preview)
     if U.aim==p then fire(); return end
     U.aim,U.preview,U.note,U.bad=p,preview,nil,nil
     refresh()
+end
+
+local function chooseAttack(s,u,p,quick)
+    local options=R.Machines.AttackOptions(s,u.id,p)
+    if #options>0 then
+        U.aim,U.mode,U.landingOptions=p,"attack",{}
+        U.landing,U.preview,U.note,U.bad=nil,nil,nil,nil
+        for _,q in ipairs(options) do U.landingOptions[q]=true end
+        refresh()
+    elseif quick then run(R.Attack,autoSelect,u.id,p)
+    else aimAt(p,R.Preview(s,u.id,p)) end
 end
 
 clickCell = function(p,which)
@@ -1941,10 +2103,19 @@ clickCell = function(p,which)
     end
     if s.phase~="player" then return end
     local other=R.UnitAt(s,p)
+    if U.landingOptions then
+        if U.landing==p then fire()
+        elseif U.landingOptions[p] then
+            U.landing,U.preview,U.note,U.bad=p,R.Preview(s,u.id,U.aim,p),nil,nil
+            refresh()
+        elseif other and other.team=="mech" then chooseUnit(other.id)
+        else tell("Выберите подсвеченную клетку броска.",true) end
+        return
+    end
     if U.mode=="support" and other and other.team=="mech" then chooseUnit(other.id); return end
     if other and other.team=="enemy" and other.hp>0 then
         if u and U.mode=="move" then
-            run(R.Attack,autoSelect,u.id,p); return
+            chooseAttack(s,u,p,true); return
         elseif U.mode=="support" and U.supportFrom and U.supportOrder=="move" then
             run(R.ScenarioSupport,autoSelect,p,U.supportFrom); return
         end
@@ -1960,7 +2131,7 @@ clickCell = function(p,which)
         return
     end
     if u and U.mode=="attack" and U.options[p] then
-        aimAt(p,R.Preview(s,u.id,p))
+        chooseAttack(s,u,p,false)
         return
     end
     if other and other.team=="mech" then chooseUnit(other.id); return end

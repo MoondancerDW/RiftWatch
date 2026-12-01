@@ -212,10 +212,11 @@ end
 local function crystalJob(s, ended)
     local pod=s.pod
     if not pod or pod.status=="incoming" then return end
-    local collected=pod.status=="collected"
+    local collected=pod.status=="collected" or (s.workshopCrystal=="stored" and s.phase=="won")
     local available=pod.status=="field" and not ended
     return job("crystal","pod","Подберите кристалл",
-        "До конца боя займите клетку с кристаллом одной из боевых машин.",
+        s.workshopBattleId and "Подберите в бою или сохраните кристалл до победы." or
+            "До конца боя займите клетку с кристаллом одной из боевых машин.",
         collected and 1 or 0,1,reached(collected,not available),false,available and pod.pos or nil)
 end
 
@@ -253,6 +254,22 @@ function R.ObjectiveReport(s)
     local report = {}
     if not state then return report end
     local ended = s.phase == "lost" or s.phase == "won"
+    if s.trial and R.Workshop then
+        local first,second=R.Workshop.TrialResult(s)
+        local labels={
+            sluice={"Пробейте плотину", "Получите не больше 3 урона по машинам"},
+            convoy={"Стяните силитида с перегона", "Доставьте целый поезд"},
+            mines={"Бросьте силитида на руну", "Выиграйте бой"},
+        }
+        local list=labels[s.trial]
+        for i,value in ipairs({first==true,second==true}) do
+            local hold=i==2 and s.trial=="sluice"
+            local status = hold and safety(s.scoreStats.mechDamage or 0,3,ended) or reached(value,ended)
+            local number = hold and (s.scoreStats.mechDamage or 0) or (value and 1 or 0)
+            report[#report+1]=job("trial"..i,"scenario",list[i],list[i]..".",number,hold and 3 or 1,status,hold)
+        end
+        return report
+    end
     if R.UsesOriginalObjectives(s) then
         scenarioJobs(s,report,ended)
         for _,id in ipairs(state.ids) do

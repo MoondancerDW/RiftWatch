@@ -722,7 +722,7 @@ function R.ScenarioSupport(s,p,source)
     R.Log(s,propNames[s.scenario.props[q].kind].." открывает огонь.")
     for _,target in ipairs(targets) do
         if R.Record then R.Record(s,{kind="strike",from=q,to=target,style=damage==2 and "artillery" or "cannon",crew=kind}) end
-        if damage==0 then R.Push(s,target,R.Direction(q,target)) else R.Hit(s,target,damage) end
+        if damage==0 then R.Push(s,target,R.Direction(q,target)) else R.Hit(s,target,damage,nil,nil,nil,true) end
         if s.phase=="lost" then break end
     end
     R.ObjectiveAction(s,before,nil,kind)

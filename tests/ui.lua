@@ -75,6 +75,9 @@ for n=1,128 do
 end
 assert(seed)
 R.state=nil
+-- The UI plans the shard roll from the account, independently of the map code.
+R.Workshop.Supply()
+RiftWatchWorkshopDB.rng=1
 SlashCmdList.RIFTWATCH(tostring(seed))
 assert(R.Iso.ordersLocked,"new battle should animate the arrival")
 for _=1,25 do MockTick(.06) end

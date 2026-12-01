@@ -315,6 +315,8 @@ end
 
 function R.RecordFinishedBattle(s)
     if not R.Leaders or not s or (s.phase~="won" and s.phase~="lost") then return end
+    if R.Workshop then R.Workshop.Finish(s) end
+    if s.trial then return end
     local who=R.CharacterKey and R.CharacterKey()
     if not who and (UnitFullName or UnitName) then return end
     local settle=R.Collection and s.phase=="won" and R.ScoreRatingVersion(s)>=battleRatingVersion

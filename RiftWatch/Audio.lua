@@ -35,16 +35,19 @@ local function play(cue)
 end
 
 local steps = {combat="metal_step", cannon="tank_step", artillery="light_step",
+    boulder="light_step", hook="tank_step", judo="metal_step",
     guard="tank_step", gun="light_step", hornet="wing_step", psion="hover_step"}
 local timing = R.Replay.Timing
 local launch = {melee = timing.melee, sting = timing.melee,
-    cannon = timing.shot, artillery = timing.shot, spit = timing.shot}
+    cannon = timing.shot, artillery = timing.shot, spit = timing.shot,
+    boulder=timing.boulder, hook=timing.hook, judo=timing.judo}
+local weaponCues = {boulder="mortar", hook="silk", judo="melee"}
 
 local startingCue = {emerge="emerge", ignition="rocket_engine", exhaust="rocket_exhaust",
     liftoff="rocket_liftoff", rewind="rewind", train="rail_step", repair="repair",
     crystalTaken="crystal_collect", damCrack="masonry"}
 local impactStyles = {water="water_rush", fireTick="fire_tick", blockedExit="breach_block",
-    rune="rune_blast", acid="acid_burst", airstrike="aerial_blast", railStop="rail_stop"}
+    rune="rune_blast", acid="acid_burst", airstrike="aerial_blast", railStop="rail_stop", boulderRock="masonry"}
 
 local function crossed(previous, progress, at)
     return previous < at and progress >= at
@@ -74,6 +77,7 @@ local function soundForImpact(frame)
     local u = event.id and after.units[event.id]
     if u then
         if u.team=="mech" then return u.hp==0 and "mech_down" or "armour_hit" end
+        if u.team=="obstacle" then return "masonry" end
         return u.hp==0 and "chitin_break" or "chitin_hit"
     end
     return "impact"
@@ -129,7 +133,7 @@ function Audio.Update(frame, previous, progress)
         elseif event.crew=="gun" then cue="battery_fire"
         elseif cue=="artillery" then cue="mortar"
         elseif cue=="melee" and unit and unit.team=="enemy" then cue="claw" end
-        play(cue)
+        play(weaponCues[cue] or cue)
     elseif kind=="damCollapse" then
         if crossed(previous,progress,0) then play("masonry") end
         if crossed(previous,progress,.44) then play("water_rush") end

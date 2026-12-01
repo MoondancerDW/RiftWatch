@@ -1,6 +1,6 @@
 -- Run from the project root with lua5.1 tests/enemies.lua.
 dofile("tests/frame_mock.lua")
-for _, name in ipairs({"Core", "Scenarios", "Mission", "Battle", "Encounter", "Objectives", "Replay"}) do
+for _, name in ipairs({"Core", "Machines", "Scenarios", "Mission", "Battle", "Encounter", "Objectives", "Replay"}) do
     dofile("RiftWatch/" .. name .. ".lua")
 end
 local R = RiftWatch

@@ -9,7 +9,6 @@ local red={1,.12,.09}
 local gold={1,.82,.44}
 local mint={.48,.94,.76}
 local white={.95,.97,.96}
-local unitSlots={combat=16,cannon=17,artillery=18,firefly=19,hornet=20,scorpion=21,psion=22,boss=128}
 local function slotMap(values)
     local map={}
     for i,n in ipairs(values) do map[n]=i-1 end
@@ -88,12 +87,18 @@ local function icon(parent,layer,sub,x,y,w)
     return t
 end
 
-local function sprite(t,n,tint,edge)
-    local i=icons[n]
-    if not i then t:Hide(); return end
-    local x=i%8/16+(edge and .5 or 0)
-    local y=.5+math.floor(i/8)/16
-    t:SetTexCoord(x,x+1/16,y,y+1/16)
+local function sprite(t,n,tint,edge,mirrored,skin)
+    if not I.ProjectMachine(t,n,edge,mirrored,skin) then
+        local i=icons[n]
+        if not i then t:Hide(); return end
+        if t.riftSource then
+            t:SetTexture(ART,"CLAMP","CLAMP","NEAREST")
+            t.riftSource=nil
+        end
+        local x=i%8/16+(edge and .5 or 0)
+        local y=.5+math.floor(i/8)/16
+        t:SetTexCoord(x,x+1/16,y,y+1/16)
+    end
     t:SetVertexColor(unpack(tint or white))
     t:Show()
 end
@@ -154,6 +159,8 @@ function B.Build(scene)
     B.moverLife=label(frame,0,0,36,12,9,mint)
     B.moverLife:Hide()
     B.flash=rect(frame,"OVERLAY",1,0,0,10,10,gold); B.flash:Hide()
+    B.ammo=icon(frame,"ARTWORK",7,0,0,40)
+    B.tether={}
     frame:Hide()
 end
 
@@ -162,19 +169,13 @@ local colors={water={.14,.33,.42},chasm={.1,.11,.16},ice={.57,.73,.77},sand={.54
     reach={.19,.39,.32},attack={.44,.36,.20},danger={.42,.23,.19},flood={.22,.41,.44}}
 local lingeringDeath={drown=true,fall=true,auraLost=true,fireTick=true}
 
-local function unitModel(u)
-    if not u then return end
-    if u.team=="mech" and u.hp<=0 then return 23 end
-    return unitSlots[u.kind]
-end
-
 function B.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defeated)
     local c=B.cells[p]
     local land=s.terrain[p]
     local _,_,marker=R.ScenarioMarker(s,p)
     local objective=I.ObjectSprite(s,p,marker)
     local scenery=I.TerrainSprite(s,p)
-    local model=unitModel(u)
+    local model=I.UnitModel(u)
     local pod=s.pod and s.pod.status=="field" and s.pod.pos==p
     local flood=marker=="water" or (s.scenario and s.scenario.sites[p]=="channel" and land~="building" and land~="water")
     local background=available and (action=="attack" and colors.attack or colors.reach) or
@@ -186,7 +187,7 @@ function B.Draw(s,p,u,action,available,selected,aim,incoming,rank,emerging,defea
     c.ground:SetColorTexture(unpack(background))
     c.slot=model or (pod and 13) or objective or scenery or (emerging and 26)
     sprite(c.underlay,land=="forest" and c.slot~=scenery and scenery)
-    sprite(c.art,c.slot)
+    sprite(c.art,c.slot,nil,false,false,u and u.skin)
     c.art:SetAlpha(u and u.acted and .62 or 1)
     local detail=(model and (pod and 13 or objective)) or (emerging and 26)
     if detail==c.slot then detail=nil end
@@ -285,7 +286,7 @@ function I.SetFocus(s,enemyId,damaged)
         if s and (affected[p] or actor and actor.pos==p) then
             local _,_,marker=R.ScenarioMarker(s,p)
             local n=affected[p] and (s.buildings[p] and I.TerrainSprite(s,p) or I.ObjectSprite(s,p,marker))
-                or actor and unitSlots[actor.kind]
+                or I.UnitModel(actor)
             if plan then sprite(c.focus,n,affected[p] and red or orange,true)
             else isoEdge(c,p,n,affected[p] and red or orange) end
         elseif actor and not plan and not visible[p] then
@@ -314,7 +315,9 @@ function B.ClearAnimation()
     if not B.frame then return end
     if B.concealed then B.concealed:Show(); B.concealed=nil end
     if B.concealedLife then B.concealedLife:Show(); B.concealedLife=nil end
-    B.mover:Hide(); B.mover:SetAlpha(1); B.moverLife:Hide(); B.flash:Hide()
+    B.mover:Hide(); B.mover:SetAlpha(1); B.moverLife:Hide(); B.flash:Hide(); B.ammo:Hide()
+    for i=1,B.tether.count or 0 do B.tether[i]:Hide() end
+    B.tether.count=0
     B.frame:SetAlpha(1)
     B.beat=nil
 end
@@ -324,10 +327,19 @@ local function movingPiece(frame)
     if e.kind=="move" or e.kind=="push" then
         -- A lethal hit removes the insect from UnitAt before the recorded push.
         local u=view.units[e.id]
-        if u and u.pos==e.from then return unitModel(u), R.UnitAt(view,e.from)==u,u end
+        if u and u.pos==e.from then return I.UnitModel(u), R.UnitAt(view,e.from)==u,u end
     elseif view.scenario and view.scenario.props[e.from] then
         local _,_,marker=R.ScenarioMarker(view,e.from)
         return I.ObjectSprite(view,e.from,marker), true
+    end
+end
+
+local function tether(ax,ay,bx,by)
+    local count=math.max(1,math.ceil(math.sqrt((bx-ax)^2+(by-ay)^2)/4))
+    local color={.79,.83,.80,.97}
+    for i=0,count do
+        local f=i/count
+        dot(B.tether,B.frame,ax+(bx-ax)*f,ay+(by-ay)*f,4,2,color)
     end
 end
 
@@ -343,6 +355,9 @@ function B.Animate(frame,t)
     end
     if not p then return end
     local x,y=B.Center(p)
+    B.ammo:Hide()
+    for i=1,B.tether.count or 0 do B.tether[i]:Hide() end
+    B.tether.count=0
     if e.kind=="move" or e.kind=="push" or e.kind=="supportMove" or e.kind=="train" then
         local path=e.path or {e.from,e.to}
         if #path<2 then path={e.from,e.to} end
@@ -358,8 +373,17 @@ function B.Animate(frame,t)
                 B.concealed=source.art;source.art:Hide()
             end
             local mx,my=ax+(bx-ax)*f,ay+(by-ay)*f
-            anchor(B.mover,B.frame,mx,my,40,40)
-            sprite(B.mover,model)
+            local lift=e.style=="judoThrow" and 14*math.sin(math.pi*t) or 0
+            anchor(B.mover,B.frame,mx,my-lift,40,40)
+            sprite(B.mover,model,nil,false,false,unit and unit.skin)
+            if e.style=="hookPull" or e.style=="hookSelf" then
+                local source=e.sourceId and frame.before.units[e.sourceId]
+                local origin=e.style=="hookSelf" and e.anchor or source and source.pos
+                if origin then
+                    local ox,oy=B.Center(origin)
+                    tether(ox,oy,mx,my)
+                end
+            end
             if drawn and unit and unit.hp>0 and unit.hp<unit.maxHp then
                 B.concealedLife=source.life;source.life:Hide()
                 anchor(B.moverLife,B.frame,mx,my+14,36,12)
@@ -378,12 +402,36 @@ function B.Animate(frame,t)
         local before,after=frame.before.units[e.id],frame.after.units[e.id]
         if before and before.team=="enemy" and before.pos==p and after and after.hp<=0 then
             anchor(B.mover,B.frame,x,y,40,40)
-            sprite(B.mover,unitModel(before))
+            sprite(B.mover,I.UnitModel(before))
             B.mover:SetAlpha(1-R.Replay.Movement(t))
         end
     elseif e.kind=="strike" and e.from and e.to then
         local ax,ay=B.Center(e.from)
-        x,y=ax+(x-ax)*t,ay+(y-ay)*t
+        local unit=e.id and frame.before.units[e.id]
+        local times=R.Replay.Timing
+        local at=times[e.style] or times.shot
+        if unit and unit.team=="mech" and not e.crew then
+            local pose=I.AttackPose(unit.kind,t,at)
+            if pose then
+                B.concealed=B.cells[e.from].art
+                B.concealed:Hide()
+                anchor(B.mover,B.frame,ax,ay,40,40)
+                I.AttackThumbnail(B.mover,unit.kind,pose,x>ax,unit.skin)
+            end
+        end
+        local flight=math.max(0,math.min(1,(t-at)/(1-at)))
+        x,y=ax+(x-ax)*flight,ay+(y-ay)*flight
+        if e.style=="boulder" and flight>0 then
+            local lift=26*4*flight*(1-flight)
+            anchor(B.ammo,B.frame,x,y-lift-5,56,56)
+            sprite(B.ammo,184)
+            return
+        elseif e.style=="hook" and flight>0 then
+            tether(ax,ay,x,y)
+            anchor(B.ammo,B.frame,x,y-10,52,52)
+            sprite(B.ammo,191,nil,false,x<ax)
+            return
+        end
     end
     local w=5+8*math.sin(t*math.pi)
     anchor(B.flash,B.frame,x,y,w,w)

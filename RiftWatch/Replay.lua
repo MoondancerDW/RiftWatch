@@ -2,7 +2,7 @@ local R = RiftWatch
 local Replay = {}
 R.Replay = Replay
 
-Replay.Timing = {shot = 0.12, melee = 0.42, collision = 0.34}
+Replay.Timing = {shot = 0.12, melee = 0.42, collision = 0.34, boulder = 0.30, hook = 0.22, judo = 0.42}
 
 function Replay.Movement(progress)
     return progress * progress * (3 - 2 * progress)
@@ -13,6 +13,7 @@ local viewFields = {
     "scenarioId", "scenario", "scenarioSuccess", "defeatReason", "balanceVersion", "ratingVersion",
     "resetUsed", "terrain", "buildings", "ruins", "mountains", "ice", "deploy", "units",
     "fire", "smoke", "spawns", "queued", "queuedElites", "difficulty", "pod", "undoMoves", "log", "scoreStats", "objectives",
+    "trial", "trialAction", "chargedSlots", "workshopCrystal",
 }
 
 local function copy(value)
@@ -61,13 +62,16 @@ local impactDurations = {push = 0.23, impact = 0.20, collision = 0.28, emerge = 
     intent = 0.36, web = 0.52, fissure = 0.60, train = 0.36,
     ignition = 0.75, exhaust = 0.42, liftoff = 0.72, rewind = 0.94, arrival = 0.94, repair = 0.32,
     damCrack = 0.36, damCollapse = 0.78, damFlood = 0.22, retreat = 0.65}
-local strikeDurations = {melee = 0.34, sting = 0.34, cannon = 0.40, spit = 0.43, artillery = 0.60}
+local strikeDurations = {melee = 0.34, sting = 0.34, cannon = 0.40, spit = 0.43, artillery = 0.60,
+    boulder = 0.70, hook = 0.48, judo = 0.38}
+local pushDurations = {hookPull=0.38, hookSelf=0.40, judoThrow=0.46}
 
 function Replay.Duration(frame)
     local event = frame.event
     if event.kind=="crystalFall" then return 0.88 end
     if event.kind=="crystalTaken" then return 0.36 end
     if event.kind == "strike" then return strikeDurations[event.style] or 0.35 end
+    if event.kind == "push" and pushDurations[event.style] then return pushDurations[event.style] end
     if event.kind == "move" or event.kind == "supportMove" then
         local steps = event.path and #event.path-1 or 1
         return math.max(1, steps) * 0.125 + 0.04
