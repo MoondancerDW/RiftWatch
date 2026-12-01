@@ -29,6 +29,19 @@ local trials = {
     },
 }
 
+local trialMachines={}
+for _,spec in pairs(trials) do trialMachines[spec.machine]=true end
+
+local cheatCodes={
+    ["0451"]=true, ["1337"]=true, ["1488"]=true,
+    iseedeadpeople=true, iddqd=true, whosyourdaddy=true,
+}
+local cheatMessages={
+    "Открыт «Последний рубеж» на нормальной сложности.",
+    "Открыты Камнемёт, Гарпунный танк и Голем-борец.",
+    "Открыт «Последний рубеж» на героической сложности.",
+}
+
 local skinRewards = {
     defense={kind="cannon",skin="obsidian"},
     specimen={kind="hook",skin="obsidian"},
@@ -104,7 +117,8 @@ end
 
 function Workshop.IsUnlocked(id)
     for _,machine in ipairs(starters) do if id==machine then return true end end
-    return db().unlocked[id]==true
+    local saved=db()
+    return saved.unlocked[id]==true or (trialMachines[id]==true and (saved.cheatStage or 0)>=2)
 end
 
 function Workshop.SkinProgress()
@@ -300,6 +314,30 @@ function Workshop.Commit(s)
     return true
 end
 
+local function addCrystal(saved)
+    if #saved.items>=inventoryLimit then return false end
+    saved.nextItem=saved.nextItem+1
+    saved.items[#saved.items+1]={id=saved.nextItem,charges=chargesPerCrystal}
+    return true
+end
+
+function Workshop.RedeemCode(value)
+    if type(value)~="string" then return end
+    local code=value:match("^%s*(.-)%s*$"):lower()
+    if not cheatCodes[code] then return end
+
+    local saved=db()
+    local redeemed=saved.redeemedCodes or {}
+    if redeemed[code] then return false,"Этот код уже использован." end
+    local stage=(saved.cheatStage or 0)+1
+    if stage==1 then R.Leaders.UnlockFinale("normal")
+    elseif stage==3 then R.Leaders.UnlockFinale("heroic")
+    elseif stage>3 and not addCrystal(saved) then return false,"нет места" end
+    redeemed[code]=true
+    saved.redeemedCodes,saved.cheatStage=redeemed,stage
+    return true,"Жульничество разрешено! "..(cheatMessages[stage] or "Получен кристалл."),stage
+end
+
 local function receiveCrystal(s)
     local saved=db()
     if not active(s,saved) or not s.workshopCommitted then return false end
@@ -307,11 +345,10 @@ local function receiveCrystal(s)
     local prior=saved.grants[serial]
     if prior then s.workshopCrystal=prior; return false end
 
-    local state=#saved.items>=inventoryLimit and "full" or "stored"
+    local stored=addCrystal(saved)
+    local state=stored and "stored" or "full"
     saved.grants[serial],s.workshopCrystal=state,state
-    if state=="full" then return false,"full" end
-    saved.nextItem=saved.nextItem+1
-    saved.items[#saved.items+1]={id=saved.nextItem,charges=chargesPerCrystal}
+    if not stored then return false,"full" end
     return true
 end
 
@@ -341,8 +378,9 @@ function Workshop.Finish(s)
         if not spec or not first or not second then return false end
         local saved=db()
         if saved.unlocked[spec.machine] then return false end
+        local alreadyAvailable=Workshop.IsUnlocked(spec.machine)
         saved.unlocked[spec.machine]=true
-        saved.notices[#saved.notices+1]=s.trial
+        if not alreadyAvailable then saved.notices[#saved.notices+1]=s.trial end
         return true,spec.machine
     end
     recordSkinClear(s)

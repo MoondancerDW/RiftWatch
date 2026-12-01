@@ -304,7 +304,7 @@ function R.FlushDeferredResults(key)
     local pending=RiftWatchDB and RiftWatchDB.deferredResults
     if not pending or not pending[key] then return end
     for _,result in ipairs(pending[key]) do
-        if result.victory then R.Leaders.RecordVictory(result.map) end
+        if result.victory then R.Leaders.RecordVictory(result.map,result.difficulty) end
         if result.total then
             R.Leaders.Record(result.map,result.total,result.grade,result.difficulty,result.ratingVersion)
         end
@@ -319,12 +319,12 @@ function R.RecordFinishedBattle(s)
     if s.trial then return end
     local who=R.CharacterKey and R.CharacterKey()
     if not who and (UnitFullName or UnitName) then return end
+    local map=s.scenarioId or "defense"
     local settle=R.Collection and s.phase=="won" and R.ScoreRatingVersion(s)>=battleRatingVersion
     if s.leaderRecorded and not settle then return end
     local score=s.scoreStats and not s.scoreStats.approximate and R.Score(s)
     if settle then R.Collection.GrantBattle(s,score) end
     if s.leaderRecorded then return end
-    local map=s.scenarioId or "defense"
     local victory=s.phase=="won" and not s.victoryRecorded
     s.resultOwner=s.resultOwner or who
     if who and s.resultOwner~=who and RiftWatchDB then
@@ -334,11 +334,11 @@ function R.RecordFinishedBattle(s)
         local records=pending[s.resultOwner] or {}
         pending[s.resultOwner]=records
         records[#records+1]={map=map,victory=victory,total=score and score.total,
-            grade=score and score.grade,difficulty=score and score.difficulty,ratingVersion=score and score.ratingVersion}
+            grade=score and score.grade,difficulty=s.difficulty,ratingVersion=score and score.ratingVersion}
         s.leaderRecorded=true
         return
     end
-    if victory then R.Leaders.RecordVictory(map); s.victoryRecorded=true end
+    if victory then R.Leaders.RecordVictory(map,s.difficulty); s.victoryRecorded=true end
     if not score then return end
     local changed=R.Leaders.Record(map,score.total,score.grade,score.difficulty,score.ratingVersion)
     s.leaderRecorded=true

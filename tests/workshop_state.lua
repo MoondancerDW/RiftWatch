@@ -134,4 +134,55 @@ assert(W.Notice().machine=="judo" and W.DismissNotice())
 assert(W.Notice()==nil and not W.DismissNotice())
 assert(W.IsUnlocked("judo") and W.Team()[1]=="boulder")
 
-print("Workshop routes, charge accounting, crystal FIFO and persistence passed")
+RiftWatchWorkshopDB=nil
+wins={}
+local finale={}
+function R.Leaders.UnlockFinale(difficulty) finale[difficulty]=true end
+local function redeem(code, expectedStage)
+    local granted,message,stage=W.RedeemCode(code)
+    assert(granted and message:find("Жульничество разрешено!",1,true)==1 and stage==expectedStage)
+end
+
+assert(W.RedeemCode("13376")==nil and RiftWatchWorkshopDB==nil)
+redeem("  IDDQD  ",1)
+assert(finale.normal and not finale.heroic and not W.IsUnlocked("hook"))
+local ok,why=W.RedeemCode("iddqd")
+assert(ok==false and why=="Этот код уже использован.")
+redeem("0451",2)
+for _,kind in ipairs({"hook","judo","boulder"}) do assert(W.IsUnlocked(kind)) end
+assert(W.SetMachine(1,"hook") and not W.IsUnlocked("enemy"))
+assert(W.Status("convoy")=="locked")
+redeem("WhosYourDaddy",3)
+assert(finale.heroic and W.Supply().items==0)
+
+for i=1,3 do
+    local battle=regular()
+    assert(W.Commit(battle) and pickup(battle))
+end
+local gifttrial=trial("convoy")
+gifttrial.scenario.delivered=true
+gifttrial.trialAction=true
+assert(W.Finish(gifttrial) and W.Status("convoy")=="completed" and not W.Start("convoy"))
+assert(not W.Finish(gifttrial) and W.Notice()==nil)
+
+local function spendOldest()
+    local supply=W.Supply()
+    for i=1,supply.activeCharges do assert(W.ToggleCharge(i)) end
+    assert(W.Commit(regular()) and W.Supply().items==supply.items-1)
+end
+
+ok,why=W.RedeemCode("  ISEEDEADPEOPLE  ")
+assert(ok==false and why=="нет места" and W.Supply().items==3)
+spendOldest()
+W=boot()
+assert(not W.RedeemCode("whosyourdaddy") and W.IsUnlocked("hook"))
+redeem("iseedeadpeople",4)
+assert(W.Supply().items==3 and W.Supply().rows[1].id==2 and W.Supply().rows[3].id==4)
+spendOldest()
+redeem("1337",5)
+spendOldest()
+redeem("1488",6)
+assert(W.Supply().items==3 and W.Supply().charges==9 and W.Supply().rows[3].id==6)
+assert(not W.RedeemCode("1488"))
+
+print("Workshop routes, charge accounting, crystal FIFO, cheat progression and persistence passed")

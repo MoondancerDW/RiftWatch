@@ -190,7 +190,7 @@ function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion, opti
     if scenarioId == "random" then
         local available={}
         for _,scenario in ipairs(R.Scenarios) do
-            if not R.CanStartScenario or R.CanStartScenario(scenario.id) then
+            if not R.CanStartScenario or R.CanStartScenario(scenario.id,difficulty) then
                 available[#available+1]=scenario.id
             end
         end
@@ -199,7 +199,8 @@ function R.New(seed, scenarioId, difficulty, balanceVersion, ratingVersion, opti
         scenarioId = available[R.Roll(choice,#available)]
     end
     if not R.ScenarioById[scenarioId] then return false, "Такого поля нет в списке." end
-    if R.CanStartScenario and not R.CanStartScenario(scenarioId) then
+    if R.CanStartScenario and not R.CanStartScenario(scenarioId,difficulty) then
+        if difficulty=="heroic" then return false, "Победите на остальных картах на героической сложности." end
         return false, "Ратуша откроется после побед на остальных картах."
     end
     local s = R.GenerateMission(seed, scenarioId, difficulty, balanceVersion)
@@ -416,6 +417,10 @@ local function restoreRewards(key)
     if s and not s.trial and R.Collection and (s.ratingVersion or 0)>=5 then
         R.Collection.PrepareBattle(s)
         if s.pod and s.pod.status=="collected" then R.Collection.GrantCrystal(s) end
+    end
+    if s and s.phase=="won" and s.difficulty=="heroic" and not s.trial
+        and (s.victoryRecorded or s.leaderRecorded) and R.Leaders then
+        R.Leaders.RecordVictory(s.scenarioId or "defense","heroic")
     end
     if s and R.RecordFinishedBattle then R.RecordFinishedBattle(s) end
     if key and R.Collection then

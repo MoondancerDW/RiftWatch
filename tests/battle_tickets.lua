@@ -33,6 +33,12 @@ local function terminal(map,mode,losses,reputation,grade,tickets,configure)
 end
 
 terminal("battery","normal",1,1,"A",1) -- first win only
+assert(C.HasFirstVictory("battery","normal") and not C.HasFirstVictory("battery","heroic"))
+-- An exact old Heroic result can be recovered even when a better Normal record exists.
+assert(C.Grant("first-win","defense.heroic",1))
+paid(1)
+assert(C.HasFirstVictory("defense","heroic") and not C.HasFirstVictory("defense","normal"))
+assert(R.Leaders.HasVictory("defense","heroic"))
 terminal("battery","normal",1,1,"A",0)
 terminal("battery","normal",0,1,"S",2) -- repeat, rank + complete tasks
 terminal("battery","normal",0,0,"S",1)
@@ -52,6 +58,7 @@ terminal("sluice","heroic",0,1,"SSS",2,function(s)
     s.objectives.ids={"block"}; s.blocked=3; s.pod={status="missed"}
 end)
 R.Leaders.UnlockFinale()
+R.Leaders.UnlockFinale("heroic")
 terminal("finale","normal",1,2,"A",2) -- boss rank threshold is A; normal tasks still require S
 terminal("finale","normal",1,2,"A",1)
 terminal("finale","normal",0,2,"S",2)

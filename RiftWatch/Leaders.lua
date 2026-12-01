@@ -68,6 +68,7 @@ local function database()
         db.best,db.peers,db.version={},{},3
     end
     if type(db.wins)~="table" then db.wins={} end
+    if type(db.heroicWins)~="table" then db.heroicWins={} end
     return db
 end
 
@@ -171,6 +172,19 @@ local function addPeer(peers,who,records,stamp,version)
     return changed
 end
 
+local function provesHeroicVictory(id,record,version)
+    if type(record)~="table" or record.difficulty~="heroic"
+        or not validRecord(id,record.score,record.grade,"heroic",version) then return false end
+    -- Ratings 1–4 required a win for S or higher. In rating 5 even
+    -- perfect remaining rows and the full participation bonus cap a loss at 760.
+    if version==5 then return record.score>200+230+150+100+80 end
+    return version>=1 and version<=4 and R.ScoreGradeOrder(record.grade)>=R.ScoreGradeOrder("S")
+end
+
+local function markHeroicVictory(db,id)
+    db.wins[id],db.heroicWins[id]=true,true
+end
+
 local function account()
     local who=rosterIdentity("player")
     if not who or who.realm=="" then return end
@@ -181,12 +195,17 @@ local function account()
         RiftWatchAccountLeaderDB=db
     end
     if type(db)~="table" or db.version~=1 or type(db.characters)~="table" or type(db.wins)~="table" or type(db.tables)~="table" then return end
+    if type(db.heroicWins)~="table" then db.heroicWins={} end
     if lastPersonal==localDB and lastAccount==db and lastKey==who.key and lastClass==who.class then return db,who end
     db.characters[who.key]=true
     for id,won in pairs(localDB.wins) do
         if won and R.ScenarioById[id] then db.wins[id]=true end
     end
+    for id,won in pairs(localDB.heroicWins) do
+        if won and R.ScenarioById[id] then markHeroicVictory(db,id) end
+    end
     if localDB.finaleUnlocked then db.finaleUnlocked=true end
+    if localDB.heroicFinaleUnlocked then db.heroicFinaleUnlocked=true end
     -- Re-merge personal files on login, e.g. after temporarily using an older addon.
     -- Maxima, unlock flags and peer sets are idempotent.
     for version=1,R.RatingVersion do
@@ -197,6 +216,7 @@ local function account()
             for id,record in pairs(stored.best) do
                 if type(record)=="table" and validRecord(id,record.score,record.grade,record.difficulty or "normal",version) then
                     addBest(board.best,id,record,who)
+                    if provesHeroicVictory(id,record,version) then markHeroicVictory(db,id) end
                 end
             end
             for _,old in pairs(stored.peers) do
@@ -215,39 +235,71 @@ local function progressDatabase()
     return account() or database()
 end
 
-function Leaders.HasVictory(id)
-    return progressDatabase().wins[id]==true
+local function hasVictory(db,id,difficulty)
+    if difficulty~="heroic" and db.wins[id]==true then return true end
+    if db.heroicWins[id]==true then return true end
+
+    local collection=R.Collection
+    if collection and collection.HasFirstVictory and collection.HasFirstVictory(id,"heroic") then
+        markHeroicVictory(db,id)
+        return true
+    end
+    for version=1,R.RatingVersion do
+        local board=db.tables and db.tables[version]
+        if not db.tables then board=ratingTable(version) end
+        local record=type(board)=="table" and type(board.best)=="table" and board.best[id]
+        if provesHeroicVictory(id,record,version) then
+            markHeroicVictory(db,id)
+            return true
+        end
+    end
+    return false
 end
 
-function Leaders.RecordVictory(id)
-    if not R.ScenarioById[id] or Leaders.HasVictory(id) then return false end
-    progressDatabase().wins[id]=true
+function Leaders.HasVictory(id,difficulty)
+    return R.ScenarioById[id]~=nil and hasVictory(progressDatabase(),id,difficulty)
+end
+
+function Leaders.RecordVictory(id,difficulty)
+    if not R.ScenarioById[id] then return false end
+    local db=progressDatabase()
+    if difficulty=="heroic" then
+        if db.heroicWins[id] then return false end
+        markHeroicVictory(db,id)
+    else
+        if db.wins[id] then return false end
+        db.wins[id]=true
+    end
     notify()
     return true
 end
 
-function Leaders.VictoryCount()
+function Leaders.VictoryCount(difficulty)
     local count,required=0,0
-    local wins=progressDatabase().wins
+    local db=progressDatabase()
     for _,spec in ipairs(R.Scenarios) do
         if not spec.requiresVictories then
             required=required+1
-            if wins[spec.id] then count=count+1 end
+            if hasVictory(db,spec.id,difficulty) then count=count+1 end
         end
     end
     return count,required
 end
 
-function Leaders.UnlockFinale()
-    progressDatabase().finaleUnlocked=true
+local function finaleUnlockKey(difficulty)
+    return difficulty=="heroic" and "heroicFinaleUnlocked" or "finaleUnlocked"
 end
 
-function R.CanStartScenario(id)
+function Leaders.UnlockFinale(difficulty)
+    progressDatabase()[finaleUnlockKey(difficulty)]=true
+end
+
+function R.CanStartScenario(id,difficulty)
     local spec=R.ScenarioById[id]
     if not spec then return false end
     if not spec.requiresVictories then return true end
-    if id=="finale" and progressDatabase().finaleUnlocked then return true end
-    local count,required=Leaders.VictoryCount()
+    if id=="finale" and progressDatabase()[finaleUnlockKey(difficulty)] then return true end
+    local count,required=Leaders.VictoryCount(difficulty)
     return count==required
 end
 

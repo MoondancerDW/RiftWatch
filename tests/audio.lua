@@ -213,7 +213,7 @@ assert(stopped[serial], "manual finish should stop the recent sound")
 
 -- Record a double strike from the finale resolver and feed the actual
 -- animation timeline into the same driver WoW uses.
-R.Leaders.UnlockFinale()
+R.Leaders.UnlockFinale("heroic")
 local field=assert(R.New(2,"finale","heroic"))
 local z=field.scenario
 local boss=field.units[z.bossId]

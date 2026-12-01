@@ -133,6 +133,7 @@ local scenarioCounts={defense=0,specimen=1,convoy=1,beacons=2,reservists=1,
     skyfire=0,battery=1,mines=0,sluice=1,tide=0,finale=2}
 local regular={defense=true,skyfire=true,mines=true,sluice=true,tide=true}
 R.Leaders.UnlockFinale()
+R.Leaders.UnlockFinale("heroic")
 for _,spec in ipairs(R.Scenarios) do
     for _,difficulty in ipairs({"normal","heroic"}) do
         local kinds={}

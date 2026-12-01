@@ -678,7 +678,16 @@ do
     end
     click("Отмена"); click("Новая игра")
     assert(finaleButton.enabled)
-    click("Последний рубеж"); click("Героическая"); click("Заменить миссию")
+    click("Героическая")
+    assert(not finaleButton.enabled,"Normal victories must not open the Heroic finale")
+    click("Нормальная")
+    assert(finaleButton.enabled)
+    for _,spec in ipairs(R.Scenarios) do
+        if not spec.requiresVictories then R.Leaders.RecordVictory(spec.id,"heroic") end
+    end
+    click("Героическая")
+    assert(finaleButton.enabled)
+    click("Последний рубеж"); click("Заменить миссию")
     settleAnimation()
     assert(R.state.scenarioId=="finale" and R.state.difficulty=="heroic")
     local flag

@@ -415,6 +415,13 @@ local function grantLegacyBattle(mission)
     return C.Grant("battle",mission.collectionBattleId,1)
 end
 
+function C.HasFirstVictory(map,difficulty)
+    if not RiftWatchAccountCollectionDB or not R.ScenarioById[map]
+        or (difficulty~="heroic" and difficulty~="normal") then return false end
+    local s=state()
+    return s~=nil and s.grants["first-win|"..map.."."..difficulty]==1
+end
+
 function C.GrantCrystal(mission)
     if not mission or mission.battleRewardVersion~=R.BattleRewardVersion or not mission.pod
         or mission.pod.status~="collected" or not mission.pod.collector then return false,"ineligible" end

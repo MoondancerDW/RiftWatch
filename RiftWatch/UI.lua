@@ -1,4 +1,6 @@
 local R = RiftWatch
+local getMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+local addonVersion = getMetadata and getMetadata("RiftWatch","Version") or "1.0.0"
 local U = {}
 local W, H = 1004, 636
 local BOARD_X, BOARD_Y, SIDE = 23, 181, 692
@@ -1207,28 +1209,9 @@ local function firstOpen(key)
     return false
 end
 
-local unlockCodes={
-    ["0451"]=true, ["1337"]=true, ["1488"]=true,
-    iseedeadpeople=true, iddqd=true, whosyourdaddy=true,
-}
-
-local function unlockFromInput(value)
-    if not unlockCodes[value:lower()] then return false end
-    R.Leaders.UnlockFinale()
-    styleButton(U.mapButtons.finale,true,false)
-    put(U.pickNote,"Жульничество разрешено!",mint)
-    U.unlockEntered=true
-    return true
-end
-
 local function chooseScenario(id)
-    if U.unlockEntered and id~=U.scenarioId then
-        U.unlockEntered=nil
-        U.input:SetText("")
-        put(U.pickNote,"")
-    end
     local spec=R.ScenarioById[id]
-    local available=not R.CanStartScenario or R.CanStartScenario(id)
+    local available=not R.CanStartScenario or R.CanStartScenario(id,U.nextDifficulty)
     U.scenarioId=spec and available and id or "random"
     if spec and not available then spec=nil end
     put(U.pickName,spec and spec.name or "Случайная карта")
@@ -1240,7 +1223,7 @@ local function chooseScenario(id)
     local trial=R.Workshop.Status(U.scenarioId)
     toggle(U.trialButton,trial=="available")
     for key,b in pairs(U.mapButtons) do
-        local enabled=key=="random" or not R.CanStartScenario or R.CanStartScenario(key)
+        local enabled=key=="random" or not R.CanStartScenario or R.CanStartScenario(key,U.nextDifficulty)
         styleButton(b,enabled,key==U.scenarioId)
     end
 end
@@ -1256,8 +1239,8 @@ newMission = function(prefill,id,difficulty)
     R.Iso.Release(); GameTooltip:Hide()
     U.leadersPage:Hide(); U.workshop:Hide(); U.scrim:Show(); U.general:Hide(); U.picker:Show(); tint(U.shade,ink,R.state and 0.93 or 1)
     U.copyInput:ClearFocus()
-    U.unlockEntered=nil
     U.input:ClearFocus(); U.input:SetText(prefill and tostring(prefill) or "")
+    U.replaySeed=prefill and tostring(prefill) or nil
     local active=activeGame(R.state)
     put(U.pickNotice,active and "При подтверждении текущий бой будет заменён." or "Выберите район операции.")
     put(U.pickNote,"")
@@ -1296,9 +1279,21 @@ showUnlock=function()
 end
 
 local function launchMap()
-    local value=U.input:GetText() or ""
+    local value=(U.input:GetText() or ""):match("^%s*(.-)%s*$")
+    if value~="" and value~=U.replaySeed then
+        local redeemed,message=R.Workshop.RedeemCode(value)
+        if redeemed~=nil then
+            if redeemed then
+                U.input:SetText("")
+                U.input:ClearFocus()
+                chooseScenario(U.scenarioId)
+            end
+            put(U.pickNote,message,redeemed and mint or ember)
+            return
+        end
+    end
     local seed=tonumber(value)
-    if value~="" and not unlockFromInput(value) and (not value:match("^%d+$") or not seed or seed<1 or seed>2147483646) then
+    if value~="" and (not value:match("^%d+$") or not seed or seed<1 or seed>2147483646) then
         put(U.pickNote,"Код должен быть целым числом от 1 до 2147483646.",ember)
         return
     end
@@ -1347,8 +1342,11 @@ local function buildPicker(scrim)
         if id=="finale" then
             if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
             addTip(b,"Финальная миссия",function()
-                if R.CanStartScenario(id) then return "Защитите ратушу и остановите предводителя роя." end
-                return "Откроется после победы на каждой из десяти других карт. Победы: "..R.Leaders.VictoryCount().." / 10."
+                local difficulty=U.nextDifficulty
+                if R.CanStartScenario(id,difficulty) then return "Защитите ратушу и остановите предводителя роя." end
+                local goal=difficulty=="heroic" and "Победите на героике на всех десяти других картах."
+                    or "Победите на каждой из десяти других карт."
+                return goal.." Победы: "..R.Leaders.VictoryCount(difficulty).." / 10."
             end)
         end
         U.mapButtons[id]=b
@@ -1376,13 +1374,16 @@ local function buildPicker(scrim)
     U.input:SetFontObject(GameFontHighlight); U.input:SetAutoFocus(false)
     U.input:SetMaxLetters(15); U.input:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
     U.input:SetScript("OnEnterPressed",launchMap)
-    U.input:SetScript("OnTextChanged",function(self,userInput)
-        U.unlockEntered=nil
-        if userInput and not unlockFromInput(self:GetText()) then put(U.pickNote,"") end
+    U.input:SetScript("OnTextChanged",function(_,userInput)
+        if userInput then
+            U.replaySeed=nil
+            put(U.pickNote,"")
+        end
     end)
     U.repeatCode=button(m,580,350,124,32,"Тот же код",function()
-        chooseScenario(R.state.scenarioId); chooseDifficulty(R.state.difficulty)
+        chooseDifficulty(R.state.difficulty); chooseScenario(R.state.scenarioId)
         U.input:SetText(tostring(R.state.seed)); U.input:ClearFocus()
+        U.replaySeed=tostring(R.state.seed)
         put(U.pickNote,"")
     end)
     U.pickNote=inscribe(m,20,397,696,22,12,ember)
@@ -1988,6 +1989,11 @@ local function build()
     U.pauseButtons[#U.pauseButtons+1]=button(f,W-115,605,92,24,"Журнал",function() openLog() end)
     U.result=buildBattleReport(f)
     buildDialog(f)
+    local version=CreateFrame("Frame",nil,f)
+    version:SetSize(74,14)
+    version:SetPoint("TOPRIGHT",f,"TOPRIGHT",-19,-48)
+    version:SetFrameLevel(U.scrim:GetFrameLevel()+1)
+    put(inscribe(version,0,0,74,14,10,muted,"RIGHT"),"v"..addonVersion)
     f:SetScript("OnHide",function()
         if R.Books and R.Books.Hide then R.Books.Hide() end
         if U.playing then R.Replay.Finish() end

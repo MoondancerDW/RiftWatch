@@ -49,4 +49,13 @@ R=boot()
 assert(not RiftWatchDB.deferredResults and R.state==saved[2])
 assert(R.Leaders.HasVictory("battery"))
 assert(#RiftWatchDB.legacyBattles==1 and RiftWatchDB.legacyBattles[1].mission==saved[1])
+-- An earlier terminal Heroic battle can prove progression independently of its score.
+local archived=assert(R.New(81,"tide","heroic",1))
+archived.phase,archived.victoryRecorded,archived.leaderRecorded="won",true,true
+assert(not R.Leaders.HasVictory("tide","heroic"))
+R=boot()
+assert(R.state==archived and R.Leaders.HasVictory("tide","heroic"))
+name,guid="Alice","Player-A"
+R=boot()
+assert(R.Leaders.HasVictory("tide","heroic"))
 print("Parallel saves migrated and resumable; pending score keeps character attribution.")

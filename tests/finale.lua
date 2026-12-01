@@ -19,6 +19,39 @@ for _,spec in ipairs(R.Scenarios) do
     end
 end
 assert(R.CanStartScenario("finale"))
+assert(not R.CanStartScenario("finale","heroic"))
+assert(not R.New(1,"finale","heroic"))
+R.Leaders.UnlockFinale()
+assert(not R.CanStartScenario("finale","heroic"))
+
+-- Pick a code that selects the finale when the random pool contains all maps.
+local finaleCode
+for seed=1,1000 do
+    local rng={rng=seed}
+    R.Roll(rng,#R.Scenarios)
+    if R.Roll(rng,#R.Scenarios)==#R.Scenarios then finaleCode=seed; break end
+end
+assert(finaleCode and R.New(finaleCode,"random","normal").scenarioId=="finale")
+assert(R.New(finaleCode,"random","heroic").scenarioId~="finale")
+
+-- The mere presence of a Heroic score, especially for a defeat, cannot open the finale.
+assert(R.Leaders.Record("defense",760,"B","heroic"))
+assert(not R.Leaders.HasVictory("defense","heroic"))
+assert(R.Leaders.Record("defense",761,"B","heroic"))
+assert(R.Leaders.HasVictory("defense","heroic"))
+assert(R.Leaders.Record("specimen",1260,"SS","heroic",R.ObjectiveRatingVersion))
+assert(R.Leaders.HasVictory("specimen","heroic") and R.Leaders.VictoryCount("heroic")==2)
+for _,spec in ipairs(R.Scenarios) do
+    if not spec.requiresVictories and not R.Leaders.HasVictory(spec.id,"heroic") then
+        assert(not R.CanStartScenario("finale","heroic"))
+        local result=assert(R.New(1,spec.id,"heroic"))
+        result.phase="won"
+        R.RecordFinishedBattle(result)
+        assert(R.Leaders.HasVictory(spec.id,"heroic"))
+    end
+end
+assert(R.Leaders.VictoryCount("heroic")==10 and R.CanStartScenario("finale","heroic"))
+assert(R.New(finaleCode,"random","heroic").scenarioId=="finale")
 
 local function deploySquad(s)
     local nextMachine=1
